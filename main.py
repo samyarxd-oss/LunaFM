@@ -53,7 +53,8 @@ async def is_member(user_id):
     try:
         member = await bot.get_chat_member(chat_id=SPONSOR_CHANNEL, user_id=user_id)
         return member.status in ["member", "administrator", "creator"]
-    except:
+    except Exception as e:
+        logging.error(f"Error checking membership: {e}")
         return False
 
 # --- دکمه‌های اصلی ---
@@ -96,7 +97,7 @@ async def add_xp_and_check_level(user_id, xp_amount):
     )
     return {"xp": new_xp, "level": new_level, "age": new_age, "is_max": is_max}
 
-# --- دستور تست (برای اینکه ببینیم ربات توی گروه زنده‌ست یا نه) ---
+# --- دستور تست ---
 @dp.message(Command("test"))
 async def cmd_test(message: types.Message):
     await message.answer("✅ ربات توی گروه زنده‌ست و داره پیام‌ها رو می‌خونه!")
@@ -157,9 +158,11 @@ async def check_join_callback(callback: types.CallbackQuery, state: FSMContext):
         await callback.answer("❌ هنوز عضو نشدی!", show_alert=True)
 
 # --- دریافت اسم (ثبت‌نام) ---
-@dp.message(RegisterState.waiting_for_name)
+@dp.message(RegisterState.waiting_for_name, F.text)
 async def process_name(message: types.Message, state: FSMContext):
-    if not message.text:
+    # اگه کاربر بجای اسم، کامند زد، اسمش رو خراب نکن
+    if message.text.startswith('/'):
+        await message.answer("لطفاً اسمت رو بدون اسلش (/) بفرست! 😅")
         return
         
     user_name = message.text.strip()
@@ -208,7 +211,7 @@ async def cmd_help(message: types.Message):
 منو صدا بزن تا بهت لونا پوینت بدم! 
 
 **2️⃣ مراقب من باش (Hunger)**
-من هم گشنه می‌شم! 🥺 از **سوپرمارکت** برام غذا بخر. (توت‌فرنگی و کیک بیشتر از شیر بهم انرژی می‌دن!)
+من هم گشنه می‌شم! 🥺 از **سوپرمارکت** برام غذا بخر.
 
 **3️⃣ نوازش من (Pet)**
 دکمه‌ی **«نازم کن»** رو بزن تا بهت جایزه بدم! 
@@ -226,7 +229,7 @@ async def cmd_help(message: types.Message):
 توی بازار مالی من، **لونا ارز** بخر و بفروش! 📈 
 
 **8️⃣ سطح و سن من (Level & Age)**
-با گرفتن XP، لول و سن من بالا می‌ره. اگه منو به سن ۹۰ برسونی، تگ **MAX (ریش سفید)** می‌گیری! 👑
+اگه منو به سن ۹۰ برسونی، تگ **MAX (ریش سفید)** می‌گیری! 👑
 
 **9️⃣ لیدربرد (Leaderboard)**
 با بقیه کاربرا رقابت کن و ببین کی بالاتر از همه‌ست! 🏆
@@ -235,7 +238,7 @@ async def cmd_help(message: types.Message):
     """
     await message.answer(help_text, parse_mode="Markdown", reply_markup=get_help_keyboard())
 
-# --- دستور پنل (متنی) ---
+# --- دستور پنل ---
 @dp.message(F.text.lower() == "پنل")
 async def cmd_panel(message: types.Message):
     user_id = message.from_user.id
@@ -254,10 +257,9 @@ async def cmd_panel(message: types.Message):
         f"🐱 تعداد گربه‌ها: 0 (به زودی)\n"
         f"⛏️ لول ماینر: 0 (به زودی)"
     )
-    
     await message.answer(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
-# --- تابع مشترک برای پاسخ دادن به لونا (هم برای کامند و هم برای پیام عادی) ---
+# --- تابع مشترک برای پاسخ دادن به لونا ---
 async def luna_response(message: types.Message):
     user_id = message.from_user.id
     user = await users_collection.find_one({"user_id": user_id})
@@ -272,7 +274,7 @@ async def luna_response(message: types.Message):
         return await message.answer("هنوز اسم منو انتخاب نکردی! برو /start رو بزن تا باهام آشنا بشی 🐱")
     
     if user_id in ADMINS:
-        return await message.answer_photo(photo="https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", caption="👑 ادمین عزیز! لول و موجودی شما همیشه MAX است.")
+        return await message.answer("👑 ادمین عزیز! لول و موجودی شما همیشه MAX است.")
 
     earned_points = random.randint(1, 5)
     
@@ -283,6 +285,7 @@ async def luna_response(message: types.Message):
     
     await add_xp_and_check_level(user_id, 2)
     
+    # اینجا متن‌ها رو جدا کردم که اگه عکس ارسال نشد، حداقل متن بره
     luna_gallery = [
         {"photo": "https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", "caption": f"H-Hey Hi ! چطوری🥺\nلونا پوینت میخوای ؟ بفرما **{earned_points} لونا پوینت** :)"},
         {"photo": "https://i.postimg.cc/sXwR55X7/In-Shot-20261212-042157285.jpg", "caption": f"𝖣𝗈ᑲɑ𝗋౿ 𝖫υ𐓣ɑρ𝗈ꪱᜒ𐓣𝗍 ოꪱᜒƙ𝗁ɑɣ:)?? **{earned_points} لونا پوینت** ִ ࣪𖤐.ᐟ"},
@@ -291,15 +294,20 @@ async def luna_response(message: types.Message):
     ]
     
     chosen = random.choice(luna_gallery)
-    await message.answer_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
+    
+    try:
+        await message.answer_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
+    except Exception as e:
+        # اگه عکس خراب بود، فقط متن رو بفرست
+        logging.error(f"Photo send error: {e}")
+        await message.answer(chosen["caption"], parse_mode="Markdown")
 
-# --- صدا زدن لونا با کامند (/luna) ---
-@dp.message(Command("luna"))
-@dp.message(Command("لونا"))
+# --- ثبت هندلر کامند /luna ---
+@dp.message(Command("luna", "لونا"))
 async def on_luna_command(message: types.Message):
     await luna_response(message)
 
-# --- صدا زدن لونا با متن عادی ---
+# --- ثبت هندلر متن عادی (لونا یا luna) ---
 @dp.message(F.text.lower().contains("لونا") | F.text.lower().contains("luna"))
 async def on_luna_called(message: types.Message):
     await luna_response(message)
