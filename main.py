@@ -64,6 +64,33 @@ def get_main_keyboard():
     ])
     return kb
 
+# --- تابع محاسبه و ذخیره XP ---
+async def add_xp_and_check_level(user_id, xp_amount):
+    user = await users_collection.find_one({"user_id": user_id})
+    if not user:
+        return None
+    
+    # اضافه کردن XP
+    new_xp = user["luna_xp"] + xp_amount
+    new_level = new_xp // 10  # هر ۱۰ XP یک لول
+    new_age = 2 + (new_level // 2) # هر ۲ لول یک سال سن (شروع از ۲ سالگی)
+    
+    # بررسی MAX شدن (سن ۹۰)
+    is_max = new_age >= 90
+    if is_max:
+        new_age = 90
+        new_level = 180 # لول ۱۸۰ = سن ۹۰
+    
+    await users_collection.update_one(
+        {"user_id": user_id},
+        {"$set": {
+            "luna_xp": new_xp,
+            "luna_level": new_level,
+            "luna_age": new_age
+        }}
+    )
+    return {"xp": new_xp, "level": new_level, "age": new_age, "is_max": is_max}
+
 # --- دستور /start ---
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message, state: FSMContext):
@@ -122,9 +149,19 @@ async def check_join_callback(callback: types.CallbackQuery, state: FSMContext):
 # --- دریافت اسم (ثبت‌نام) ---
 @dp.message(RegisterState.waiting_for_name)
 async def process_name(message: types.Message, state: FSMContext):
+    # اگه کاربر پیام غیر متنی فرستاد، نادیده بگیر
+    if not message.text:
+        return
+        
     user_name = message.text.strip()
     user_id = message.from_user.id
     
+    existing_user = await users_collection.find_one({"user_id": user_id})
+    if existing_user:
+        await state.clear()
+        await message.answer("شما قبلاً ثبت‌نام کردی! 🐱")
+        return
+
     new_user = {
         "user_id": user_id,
         "name": user_name,
@@ -190,6 +227,100 @@ async def cmd_help(message: types.Message):
 ✨ **حالا برو صدام کن، منتظرتم!** 🌙🐱
     """
     await message.answer(help_text, parse_mode="Markdown")
+
+# --- صدا زدن لونا (کامل با XP و سیستم ضد اسپم) ---
+@dp.message(F.text.lower().in_(["لونا", "luna"]))
+async def on_luna_called(message: types.Message):
+    user_id = message.from_user.id
+    
+    # 1. چک کردن بلاک بودن
+    user = await users_collection.find_one({"user_id": user_id})
+    if user and user.get("is_blocked"):
+        return await message.answer("⛔ دسترسی شما توسط ادمین بسته شده.")
+    
+    # 2. چک جویین اجباری
+    if not await is_member(user_id):
+        return await message.answer("لطفاً اول در کانال @Magic_playlist عضو شوید.")
+    
+    # 3. اگه کاربر ثبت‌نام نکرده باشه
+    if not user:
+        await message.answer("لطفاً اول /start رو بزن.")
+        return
+    
+    # 4. ادمین‌ها
+    if user_id in ADMINS:
+        return await message.answer_photo(photo="https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", caption="👑 ادمین عزیز! لول و موجودی شما همیشه MAX است.")
+
+    # 5. سیستم کول‌داون و ضد اسپم
+    current_time = time.time()
+    last_call = user.get("last_luna_call", 0)
+    
+    # اگر ۲ دقیقه نگذشته باشه
+    if current_time - last_call < 120:
+        # افزایش شمارنده اسپم
+        spam_count = user.get("spam_count", 0) + 1
+        await users_collection.update_one({"user_id": user_id}, {"$set": {"spam_count": spam_count}})
+        
+        # اگر بیشتر از ۳ بار اسپم کرد، سوال ریاضی بپرس
+        if spam_count > 3:
+            math_questions = [
+                ("و-وایسا ! 2+2 چند میشه:)؟", "4"),
+                ("صبر کن 👈👉 2×2 تا چندتا میشه^^", "4"),
+                ("3+5 چندتا میشه ؟🥺", "8"),
+                ("5+5 میشه چند بابا/مامان؟", "10")
+            ]
+            q, a = random.choice(math_questions)
+            await users_collection.update_one({"user_id": user_id}, {"$set": {"current_question": a}})
+            return await message.answer(f"{q}\n\n(جواب رو توی جمله‌ت بگو!)")
+        else:
+            return await message.answer("هنوز خسته‌ام، یه کم دیگه صبر کن! 😴")
+    
+    # 6. اگر تایمر تموم شده، جایزه بده
+    earned_points = random.randint(1, 5)
+    
+    # آپدیت دیتابیس (پوینت + ریست تایمر + ریست اسپم)
+    await users_collection.update_one(
+        {"user_id": user_id},
+        {"$set": {
+            "last_luna_call": current_time,
+            "spam_count": 0
+        },
+        "$inc": {"luna_points": earned_points}}
+    )
+    
+    # اضافه کردن XP (هر بار ۲ XP)
+    await add_xp_and_check_level(user_id, 2)
+    
+    # لیست عکس‌ها و متن‌ها
+    luna_gallery = [
+        {"photo": "https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", "caption": f"H-Hey Hi ! چطوری🥺\nلونا پوینت میخوای ؟ بفرما **{earned_points} لونا پوینت** :)"},
+        {"photo": "https://i.postimg.cc/sXwR55X7/In-Shot-20261212-042157285.jpg", "caption": f"𝖣𝗈ᑲɑ𝗋౿ 𝖫υ𐓣ɑρ𝗈ꪱᜒ𐓣𝗍 ოꪱᜒƙ𝗁ɑɣ:)?? **{earned_points} لونا پوینت** ִ ࣪𖤐.ᐟ"},
+        {"photo": "https://i.postimg.cc/7L14YFyf/In-Shot-20261212-042237185.jpg", "caption": f"Hꪱׁׅ  ꩇׁׅ݊ᨮ꫶ׁׅ֮ ɑׁׅ֮ꪀׁׅᧁׁꫀׁׅܻᥣׁׅ֪  𝜗𝜚⋆₊˚ \n**{earned_points} لونا پوینت** ⋆˚꩜｡"},
+        {"photo": "https://i.postimg.cc/QMZsDXwW/In-Shot-20261212-042301689.jpg", "caption": f"انقدر صدام نکن بیترادب😿 ولی میبخشمت👈👉 **{earned_points} لونا پوینت**"}
+    ]
+    
+    chosen = random.choice(luna_gallery)
+    await message.answer_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
+
+# --- هندل کردن جواب سوال ریاضی ---
+@dp.message(F.text)
+async def handle_math_answer(message: types.Message):
+    user_id = message.from_user.id
+    user = await users_collection.find_one({"user_id": user_id})
+    
+    if user and "current_question" in user:
+        correct_answer = user["current_question"]
+        # چک کردن جواب توی متن
+        if correct_answer in message.text:
+            await users_collection.update_one({"user_id": user_id}, {"$unset": {"current_question": ""}})
+            # دادن پوینت و XP
+            earned = random.randint(1, 5)
+            await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": earned}})
+            await add_xp_and_check_level(user_id, 2)
+            return await message.answer(f"آفرین! درست جواب دادی. بفرما **{earned} لونا پوینت** 🎀")
+        else:
+            await users_collection.update_one({"user_id": user_id}, {"$unset": {"current_question": ""}})
+            return await message.answer("ببخشید ولی زدم گوگل جوابت اشتباه بود لونا نمیدم قهرم:(")
 
 # --- اجرای همزمان وب‌سرور و ربات ---
 async def main():
