@@ -254,29 +254,24 @@ async def cmd_panel(message: types.Message):
     
     await message.answer(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
-# --- صدا زدن لونا (کامل با XP و سیستم ضد اسپم) ---
+# --- صدا زدن لونا ---
 @dp.message(F.text.lower().in_(["لونا", "luna"]))
 async def on_luna_called(message: types.Message):
     user_id = message.from_user.id
     
-    # 1. چک کردن بلاک بودن
     user = await users_collection.find_one({"user_id": user_id})
     if user and user.get("is_blocked"):
         return await message.answer("⛔ دسترسی شما توسط ادمین بسته شده.")
     
-    # 2. چک جویین اجباری
     if not await is_member(user_id):
         return await message.answer("لطفاً اول در کانال @Magic_playlist عضو شوید.")
     
-    # 3. اگه کاربر ثبت‌نام نکرده باشه
     if not user:
         return await message.answer("هنوز اسم منو انتخاب نکردی! برو /start رو بزن تا باهام آشنا بشی 🐱")
     
-    # 4. ادمین‌ها
     if user_id in ADMINS:
         return await message.answer_photo(photo="https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", caption="👑 ادمین عزیز! لول و موجودی شما همیشه MAX است.")
 
-    # 5. سیستم کول‌داون و ضد اسپم
     current_time = time.time()
     last_call = user.get("last_luna_call", 0)
     
@@ -297,7 +292,6 @@ async def on_luna_called(message: types.Message):
         else:
             return await message.answer("هنوز خسته‌ام، یه کم دیگه صبر کن! 😴")
     
-    # 6. اگر تایمر تموم شده، جایزه بده
     earned_points = random.randint(1, 5)
     
     await users_collection.update_one(
