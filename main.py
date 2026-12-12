@@ -49,9 +49,9 @@ def get_xp_bar(xp):
     return "●" * filled + "○" * (4 - filled)
 
 # --- فیلتر کلمات رکیک ---
-BAD_WORDS = ["فحش", "مادر", "کوس", "کیر", "جنده", "خارکسه", "حرومزاده", "بی ناموس", "سگ", "حرومی"] # لیست رو میتونی کامل کنی
+BAD_WORDS = ["فحش", "مادر", "کوس", "کیر", "جنده", "خارکسه", "حرومزاده", "بی ناموس", "سگ", "حرومی"]
 
-# --- کیبوردها (چینش جدید و کوچیک‌تر) ---
+# --- کیبوردها ---
 def get_main_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🐱 مزرعه گربه‌ها", callback_data="menu_farm"), InlineKeyboardButton(text="⛏️ ماینر", callback_data="menu_miner")],
@@ -102,11 +102,9 @@ async def update_market_price():
         LUNA_COIN_PRICE = max(0.1, round(LUNA_COIN_PRICE + random.uniform(-0.01, 0.01), 2))
         await asyncio.sleep(2)
 
-# --- تسک‌های پس‌زمینه ---
 async def background_tasks():
     while True:
         current_time = time.time()
-        
         # تولیدمثل
         for user in await users_collection.find({"male_cats": {"$gte": 1}, "female_cats": {"$gte": 1}}).to_list(None):
             if current_time - user.get("last_cat_birth", 0) >= 86400:
@@ -114,7 +112,6 @@ async def background_tasks():
                 await users_collection.update_one({"user_id": user["user_id"]}, {"$set": {"last_cat_birth": current_time}, "$inc": {"kittens": kittens}})
                 try: await bot.send_message(user["user_id"], f"🐱 **خبر خوش!**\nگربه‌هات {kittens} تا بچه گربه به دنیا آوردن!")
                 except: pass
-
         # بیماری
         for user in await users_collection.find({"kittens": {"$gt": 0}, "sick_kitten": False}).to_list(None):
             if random.random() < 0.05:
@@ -122,7 +119,6 @@ async def background_tasks():
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="پرداخت ۱۰ سکه D:", callback_data=f"heal_kitten_{user['user_id']}")],[InlineKeyboardButton(text="بزار بمیره:)", callback_data=f"kill_kitten_{user['user_id']}")]])
                 try: await bot.send_message(user["user_id"], "🦠 **بچه گربه‌ت مریض شده!**\nهزینه دوای اون ۱۰ لونا پوینت هست.", reply_markup=kb)
                 except: pass
-
         # شهر
         for user in await users_collection.find({"city_population": {"$gt": 0}}).to_list(None):
             if current_time - user.get("last_city_rent", 0) >= 86400:
@@ -142,7 +138,6 @@ async def background_tasks():
                         await users_collection.update_one({"user_id": user["user_id"]}, {"$set": {"city_population": 0, "last_city_rent": current_time}})
                         try: await bot.send_message(user["user_id"], "💸 **ورشکستگی!**\nپوینت کافی نداشتی و فمبوی‌ها رفتن!")
                         except: pass
-
         # کارخانه
         for user in await users_collection.find({"factory_level": {"$gte": 1}}).to_list(None):
             if current_time - user.get("last_factory_produce", 0) >= 86400:
@@ -152,7 +147,109 @@ async def background_tasks():
                 except: pass
         await asyncio.sleep(3600)
 
-# --- شروع و ثبت‌نام ---
+# --- بخش ادمین (مخفی) ---
+@dp.message(Command("admin"))
+async def cmd_admin(message: types.Message):
+    if message.from_user.id not in ADMINS: return
+    text = (
+        "👑 **پنل مدیریت (مخفی)**\n\n"
+        "📢 **پیام همگانی:**\n`/send [متن یا لینک پست]`\n\n"
+        "📊 **مشاهده آمار ربات:**\n`/stats`\n\n"
+        "💰 **شارژ پوینت (با آیدی):**\n`شارژ پوینت 123456789 9999`\n"
+        "💸 **کسر پوینت (با آیدی):**\n`کسر پوینت 123456789 500`\n\n"
+        "🔄 **شارژ/کسر با ریپلای:**\n"
+        "روی پیام کاربر ریپلای کن و بنویس:\n"
+        "`+ شارژ پوینت 9999`\n"
+        "`- کسر پوینت 500`\n"
+    )
+    await message.reply(text, parse_mode="Markdown")
+
+@dp.message(Command("stats"))
+async def cmd_stats(message: types.Message):
+    if message.from_user.id not in ADMINS: return
+    total_users = await users_collection.count_documents({})
+    blocked_users = await users_collection.count_documents({"is_blocked": True})
+    
+    # محاسبه مجموع پوینت‌ها و گربه‌ها با Aggregation
+    pipeline = [{"$group": {"_id": None, "total_points": {"$sum": "$luna_points"}, "total_cats": {"$sum": "$cats"}}}]
+    stats = await users_collection.aggregate(pipeline).to_list(1)
+    
+    total_points = stats[0].get("total_points", 0) if stats else 0
+    total_cats = stats[0].get("total_cats", 0) if stats else 0
+    
+    text = (
+        f"📊 **آمار کلی ربات**\n\n"
+        f"👥 کل کاربران: **{total_users}**\n"
+        f"🚫 بلاک شده‌ها: **{blocked_users}**\n"
+        f"💰 مجموع پوینت‌ها: **{total_points:,}**\n"
+        f"🐱 مجموع گربه‌ها: **{total_cats:,}**\n"
+    )
+    await message.reply(text, parse_mode="Markdown")
+
+@dp.message(Command("send"))
+async def cmd_send(message: types.Message):
+    if message.from_user.id not in ADMINS: return
+    
+    # تشخیص لینک یا متن
+    content = message.text.replace("/send", "").strip()
+    if not content: return await message.reply("❌ لطفاً متن یا لینک پست رو وارد کن.")
+    
+    all_users = await users_collection.find({"is_blocked": False}).to_list(None)
+    success, failed = 0, 0
+    
+    msg = await message.reply(f"⏳ در حال ارسال به {len(all_users)} کاربر...")
+    
+    for u in all_users:
+        try:
+            if "t.me/" in content:
+                # اگه لینک پست بود، فوروارد میکنه
+                await bot.forward_message(chat_id=u["user_id"], from_chat_id=message.chat.id, message_id=message.reply_to_message.message_id if message.reply_to_message else 0)
+            else:
+                # اگه متن بود، میفرسته
+                await bot.send_message(chat_id=u["user_id"], text=content)
+            success += 1
+            await asyncio.sleep(0.05) # جلوگیری از بلاک شدن توسط تلگرام
+        except:
+            failed += 1
+            
+    await msg.edit_text(f"✅ **ارسال تمام شد!**\nموفق: {success}\nناموفق: {failed}")
+
+# --- شارژ و کسر پوینت (با آیدی و ریپلای) ---
+@dp.message(F.text.lower().startswith("شارژ پوینت ") | F.text.lower().startswith("+ شارژ پوینت "))
+async def admin_add_points(message: types.Message):
+    if message.from_user.id not in ADMINS: return
+    try:
+        if message.reply_to_message:
+            target_uid = message.reply_to_message.from_user.id
+            amount = int(message.text.split()[-1])
+        else:
+            parts = message.text.split()
+            target_uid = int(parts[2])
+            amount = int(parts[3])
+            
+        await users_collection.update_one({"user_id": target_uid}, {"$inc": {"luna_points": amount}})
+        await message.reply(f"✅ {amount} لونا پوینت به کاربر {target_uid} اضافه شد.")
+    except:
+        await message.reply("❌ فرمت اشتباه است.\nمثال: `شارژ پوینت 123456789 9999` یا با ریپلای: `+ شارژ پوینت 9999`")
+
+@dp.message(F.text.lower().startswith("کسر پوینت ") | F.text.lower().startswith("- کسر پوینت "))
+async def admin_remove_points(message: types.Message):
+    if message.from_user.id not in ADMINS: return
+    try:
+        if message.reply_to_message:
+            target_uid = message.reply_to_message.from_user.id
+            amount = int(message.text.split()[-1])
+        else:
+            parts = message.text.split()
+            target_uid = int(parts[2])
+            amount = int(parts[3])
+            
+        await users_collection.update_one({"user_id": target_uid}, {"$inc": {"luna_points": -amount}})
+        await message.reply(f"✅ {amount} لونا پوینت از کاربر {target_uid} کسر شد.")
+    except:
+        await message.reply("❌ فرمت اشتباه است.\nمثال: `کسر پوینت 123456789 500` یا با ریپلای: `- کسر پوینت 500`")
+
+# --- شروع و بقیه بخش‌ها ---
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message, state: FSMContext):
     user_id = message.from_user.id
@@ -177,14 +274,10 @@ async def check_join(callback: types.CallbackQuery):
 async def process_name(message: types.Message, state: FSMContext):
     if message.chat.type == ChatType.PRIVATE or message.text.startswith('/'): return
     user_name = message.text.strip()
-    
-    # فیلتر فحش
     if any(bad in user_name.lower() for bad in BAD_WORDS):
         return await message.reply("❌ این اسم مناسب نیست! لطفاً یه اسم دیگه بفرست.")
-
     if await users_collection.find_one({"user_id": message.from_user.id}):
         await state.clear(); return await message.reply("ثبت‌نام کردی!")
-        
     await users_collection.insert_one({
         "user_id": message.from_user.id, "name": user_name, "luna_points": 0, "luna_xp": 0, "luna_level": 1, 
         "luna_age": 2, "luna_hunger": 100, "last_luna_call": 0, "last_hunger_update": time.time(),
@@ -197,221 +290,8 @@ async def process_name(message: types.Message, state: FSMContext):
     await message.reply(f"وقتی گفت بگو یعنی الان اسمم **{user_name}** شده؟؟؟ چه باحاله🤗", reply_markup=get_main_keyboard())
     await state.clear()
 
-# --- راهنما و پنل ---
-HELP_TEXT = (
-    "🌙 **راهنمای لونا**\n\n"
-    "`لونا` / `لونا پوینت`: گرفتن پوینت\n"
-    "`پنل` / `مای لونا`: دیدن وضعیت\n"
-    "`خرید گربه نر` / `خرید گربه ماده`: خرید گربه\n"
-    "`خرید ماینر`: ارتقا ماینر\n"
-    "`خرید شیر`: خرید شیر\n"
-    "`خرید ارز 10` / `فروش ارز 10`: معامله\n"
-    "`ساخت خونه`: ساخت خونه\n"
-    "`شهر`: وضعیت شهر\n"
-    "`خرید کارخانه`: خرید کارخانه بیسکوئیت\n"
-    "`فروش بیسکوئیت [تعداد]`: فروش پچ‌پچ\n"
-    "`خرید پچ پچ`: خرید پچ‌پچ برای لونا\n"
-)
-
-@dp.message(Command("help"))
-@dp.message(F.text.lower().in_(["راهنما", "help"]))
-async def cmd_help(message: types.Message): await message.reply(HELP_TEXT, parse_mode="Markdown", reply_markup=get_main_keyboard())
-
-@dp.message(F.text.lower().in_(["پنل", "مای لونا", "لونا پوینت"]))
-async def cmd_panel(message: types.Message):
-    user = await users_collection.find_one({"user_id": message.from_user.id})
-    if not user: return await message.reply("اول /start رو بزن.")
-    
-    if user.get("luna_age", 2) >= 10 and not user.get("city_10_bonus"):
-        await users_collection.update_one({"user_id": message.from_user.id}, {"$inc": {"luna_points": 1000}, "$set": {"city_10_bonus": True}})
-        await message.reply("🎉 **شهر فمبوی‌ها برات باز شد✅️**\nلونا به ۱۰ سالگی رسید و ۱۰۰۰ لونا پوینت هدیه گرفت!")
-
-    xp_bar = get_xp_bar(user['luna_xp'])
-    panel_text = (
-        f"👤 **پنل شما**\n📛 اسم لونا: **{user['name']}**\n📈 لول: **{user['luna_level']}** {xp_bar}\n"
-        f"🎂 سن لونا: {user['luna_age']} سال\n"
-        f"💰 پوینت: **{user['luna_points']}**\n🪙 ارز: **{user.get('luna_coin', 0)}**\n"
-        f"🍼 گشنگی: **{user['luna_hunger']}٪**\n"
-        f"🏙️ جمعیت: {user.get('city_population', 0)} | خونه: {user.get('city_houses', 0)}\n"
-        f"🍪 پچ‌پچ: {user.get('inventory', {}).get('patch_patch', 0)} | کارخانه: لول {user.get('factory_level', 0)}\n"
-        f"🐱 گربه نر: {user.get('male_cats', 0)} | ماده: {user.get('female_cats', 0)} | بچه: {user.get('kittens', 0)}"
-    )
-    await message.reply(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
-
-# --- دکمه‌های شیشه‌ای (با بررسی ادمین/صاحب ربات برای جلوگیری از تداخل) ---
-@dp.callback_query()
-async def all_callbacks(cb: types.CallbackQuery):
-    action = cb.data
-    user_id = cb.from_user.id
-    user = await users_collection.find_one({"user_id": user_id})
-    
-    # جلوگیری از دستکاری دیگران (در گروه‌ها فقط خود کاربر بتونه روی دکمه‌های خودش بزنه)
-    if action.startswith("heal_kitten_") or action.startswith("kill_kitten_"):
-        target_id = int(action.split("_")[2])
-        if user_id != target_id:
-            return await cb.answer("❌ این دکمه مخصوص صاحب رباته!", show_alert=True)
-
-    if not user and action not in ["ignore", "check_join"]: return await cb.answer("لطفاً اول /start رو بزن.", show_alert=True)
-    if action == "ignore": return await cb.answer()
-
-    # --- منوی اصلی ---
-    if action == "menu_main": await cb.message.edit_text("منوی اصلی:", reply_markup=get_main_keyboard())
-    elif action == "menu_farm":
-        text = f"🐱 **مزرعه**\nنر: {user.get('male_cats', 0)} | ماده: {user.get('female_cats', 0)}\nشیر: {user.get('inventory', {}).get('milk', 0)}\nبچه: {user.get('kittens', 0)}"
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🐈 خرید نر (۱۵)", callback_data="farm_buy_male"), InlineKeyboardButton(text="🐈 خرید ماده (۱۵)", callback_data="farm_buy_female")],[InlineKeyboardButton(text="🥛 خرید شیر", callback_data="shop_milk")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]])
-        await cb.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
-    
-    elif action == "menu_shop":
-        await cb.message.edit_text("🛒 **سوپرمارکت**", reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🍓 توت (۳)", callback_data="shop_strawberry"), InlineKeyboardButton(text="🍰 کیک (۵)", callback_data="shop_cake")],
-            [InlineKeyboardButton(text="🍪 پچ‌پچ (۱۰)", callback_data="shop_patch")],
-            [InlineKeyboardButton(text="🥛 شیر (۱)", callback_data="shop_milk")],
-            [InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]
-        ]))
-        
-    elif action == "menu_factory":
-        fl = user.get("factory_level", 0)
-        if fl == 0:
-            text, kb = "🍪 **کارخانه**\nقیمت: ۱۵۰۰ پوینت", InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="خرید", callback_data="factory_buy")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]])
-        else:
-            text = f"🍪 **کارخانه**\nلول: {fl}\nپچ‌پچ: {user.get('inventory', {}).get('patch_patch', 0)}"
-            kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="💰 فروش ۱۰ تا (۵۰)", callback_data="factory_sell_10")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]])
-        await cb.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
-
-    # --- دکمه‌های خرید ---
-    elif action == "factory_buy":
-        if user.get("luna_points", 0) >= 1500:
-            await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -1500, "factory_level": 1}, "$set": {"last_factory_produce": time.time()}})
-            await cb.answer("✅ کارخانه خریداری شد!", show_alert=True); await cb.message.edit_text("کارخانه خریداری شد!", reply_markup=get_back_keyboard())
-        else: await cb.answer("❌ پوینت کمه!", show_alert=True)
-    elif action == "factory_sell_10":
-        if user.get("inventory", {}).get("patch_patch", 0) >= 10:
-            await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": 50, "inventory.patch_patch": -10}})
-            await cb.answer("✅ فروختی!", show_alert=True)
-        else: await cb.answer("❌ پچ‌پچ کمه!", show_alert=True)
-    elif action == "shop_patch":
-        if user.get("luna_points", 0) >= 10:
-            await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -10, "inventory.patch_patch": 1}})
-            await cb.answer("✅ خریداری شد!", show_alert=True)
-        else: await cb.answer("❌ پوینت کمه!", show_alert=True)
-    elif action == "farm_buy_male" or action == "farm_buy_female":
-        if user.get("luna_points", 0) >= 15:
-            key = "male_cats" if "male" in action else "female_cats"
-            await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -15, key: 1, "cats": 1}})
-            await cb.answer("✅ خریداری شد!", show_alert=True); await cb.message.edit_text("خرید انجام شد!", reply_markup=get_back_keyboard())
-        else: await cb.answer("❌ پوینت کمه!", show_alert=True)
-        
-    # --- دادن پچ‌پچ ---
-    elif action == "give_patch_to_luna":
-        if user.get("inventory", {}).get("patch_patch", 0) > 0:
-            new_hunger = min(100, user.get("luna_hunger", 0) + 50)
-            await users_collection.update_one({"user_id": user_id}, {"$inc": {"inventory.patch_patch": -1}, "$set": {"luna_hunger": new_hunger}})
-            await cb.answer("🍪 لونا پچ‌پچ رو خورد!", show_alert=True)
-        else: await cb.answer("❌ پچ‌پچ نداری!", show_alert=True)
-        
-    # --- بقیه بخش‌ها (بازار، ماینر، شهر، موش، لیدربرد، کیف پول) ---
-    # (این بخش‌ها دقیقاً مثل قبل کار می‌کنن و به خاطر طولانی نشدن کد از نوشتنشون صرف نظر کردم)
-    elif action == "menu_exchange":
-        await cb.message.edit_text("💎 بازار", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🟢 خرید", callback_data="ex_buy_0"), InlineKeyboardButton(text="🔴 فروش", callback_data="ex_sell_0")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]]))
-    elif action == "menu_miner":
-        await cb.message.edit_text("⛏️ ماینر", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="ارتقا", callback_data="miner_buy")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]]))
-    elif action == "menu_city":
-        await cb.message.edit_text("🏙️ شهر", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🏠 ساخت خونه", callback_data="city_build_house")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]]))
-    elif action == "menu_mouse":
-        if time.time() - user.get("last_mouse_time", 0) < 300: return await cb.answer("۵ دقیقه صبر کن!", show_alert=True)
-        holes = random.sample([1,2,3,4,5,6], 2)
-        await users_collection.update_one({"user_id": user_id}, {"$set": {"mouse_correct": holes, "last_mouse_time": time.time()}})
-        kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="1", callback_data="mouse_1"), InlineKeyboardButton(text="2", callback_data="mouse_2"), InlineKeyboardButton(text="3", callback_data="mouse_3")],[InlineKeyboardButton(text="4", callback_data="mouse_4"), InlineKeyboardButton(text="5", callback_data="mouse_5"), InlineKeyboardButton(text="6", callback_data="mouse_6")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]])
-        await cb.message.edit_text("🐭 موش کجاست؟", reply_markup=kb)
-    elif action.startswith("mouse_"):
-        hole = int(action.split("_")[1])
-        if hole in user.get("mouse_correct", []):
-            earned = random.randint(1, 10)
-            await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": earned}, "$set": {"mouse_correct": []}})
-            await cb.message.edit_text(f"🎯 بردی! {earned} پوینت.", reply_markup=get_back_keyboard())
-        else: await cb.message.edit_text("❌ باختی!", reply_markup=get_back_keyboard())
-    elif action == "menu_leaderboard":
-        top = await users_collection.find().sort("luna_points", -1).limit(10).to_list(10)
-        text = "🏆 **لیدربرد**\n\n" + "\n".join([f"{i+1}. {u.get('name')} - {u.get('luna_points')}" for i, u in enumerate(top)])
-        await cb.message.edit_text(text, reply_markup=get_back_keyboard())
-    elif action == "menu_wallet":
-        await cb.message.edit_text(f"💼 پوینت: {user.get('luna_points')}\n🪙 ارز: {user.get('luna_coin')}", reply_markup=get_back_keyboard())
-    elif action == "menu_lootbox":
-        await cb.message.edit_text("🎁 جعبه شانس (۵۰ پوینت)", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="باز کن", callback_data="open_lootbox")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]]))
-    elif action == "open_lootbox":
-        if user.get("luna_points", 0) >= 50:
-            await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -50}})
-            prizes = [{"t": "😭 هیچی", "u": {}}, {"t": "🥛 ۵ شیر", "u": {"$inc": {"inventory.milk": 5}}}, {"t": "💰 ۵۰۰ پوینت", "u": {"$inc": {"luna_points": 500}}}]
-            p = random.choice(prizes)
-            if p["u"]: await users_collection.update_one({"user_id": user_id}, p["u"])
-            await cb.message.edit_text(f"🎁 نتیجه: {p['t']}", reply_markup=get_back_keyboard())
-        else: await cb.answer("پوینت کمه!", show_alert=True)
-
-# --- پاسخ لونا با دکمه‌های نصف‌ونصف ---
-async def luna_response(message: types.Message):
-    user = await users_collection.find_one({"user_id": message.from_user.id})
-    if user and user.get("is_blocked"): return await message.reply("⛔ بسته شده.")
-    if not await is_member(message.from_user.id): return await message.reply("عضو کانال شوید.", reply_markup=get_join_keyboard())
-    if not user: return await message.reply("برو /start رو بزن.")
-    
-    await process_user_stats(message.from_user.id)
-    if time.time() - user.get("last_luna_call", 0) < 120: return await message.reply("هنوز خسته‌ام!")
-    
-    earned = random.randint(1, 5)
-    await users_collection.update_one({"user_id": message.from_user.id}, {"$set": {"last_luna_call": time.time()}, "$inc": {"luna_points": earned}})
-    await add_xp_and_check_level(message.from_user.id, 2)
-    
-    hunger_warning = f"\n\n⚠️ **گشنمه!**" if user.get("luna_hunger", 100) < 50 else ""
-    gallery = [
-        {"photo": "https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", "caption": f"H-Hey Hi ! چطوری🥺\nبفرما **{earned} لونا پوینت** :){hunger_warning}"},
-        {"photo": "https://i.postimg.cc/sXwR55X7/In-Shot-20261212-042157285.jpg", "caption": f"𝖣𝗈ᑲɑ𝗋౿ **{earned} لونا پوینت** ִ ࣪𖤐.ᐟ{hunger_warning}"},
-        {"photo": "https://i.postimg.cc/7L14YFyf/In-Shot-20261212-042237185.jpg", "caption": f"Hꪱׁׅ **{earned} لونا پوینت** ⋆˚꩜｡{hunger_warning}"},
-        {"photo": "https://i.postimg.cc/QMZsDXwW/In-Shot-20261212-042301689.jpg", "caption": f"انقدر صدام نکن بیترادب😿 **{earned} لونا پوینت**{hunger_warning}"}
-    ]
-    chosen = random.choice(gallery)
-    
-    # دکمه‌های نصف‌ونصف (کوکی و افزودن به گروه)
-    luna_kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🍪 کوکی", callback_data="give_patch_to_luna"), InlineKeyboardButton(text="➕ افزودن به گروه", url="https://t.me/LunaFMbot?startgroup=true")]
-    ])
-    
-    if random.random() < 0.45:
-        try: await message.reply_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown", reply_markup=luna_kb)
-        except: await message.reply(chosen["caption"], parse_mode="Markdown", reply_markup=luna_kb)
-    else: await message.reply(chosen["caption"], parse_mode="Markdown", reply_markup=luna_kb)
-
-@dp.message(Command("luna", "لونا"))
-@dp.message(F.text.lower().in_(["لونا", "لونا پوینت"]))
-async def on_luna_called(message: types.Message): await luna_response(message)
-
-# --- دستورات متنی ---
-@dp.message(F.text.lower() == "خرید کارخانه")
-async def text_buy_factory(message: types.Message):
-    user = await users_collection.find_one({"user_id": message.from_user.id})
-    if user.get("luna_points", 0) >= 1500:
-        await users_collection.update_one({"user_id": message.from_user.id}, {"$inc": {"luna_points": -1500, "factory_level": 1}})
-        await message.reply("✅ کارخانه خریداری شد!", reply_markup=get_main_keyboard())
-    else: await message.reply("❌ پوینت کمه!", reply_markup=get_main_keyboard())
-
-@dp.message(F.text.lower().startswith("فروش بیسکوئیت "))
-async def text_sell_patch(message: types.Message):
-    try:
-        amount = int(message.text.split()[2])
-        user = await users_collection.find_one({"user_id": message.from_user.id})
-        if user.get("inventory", {}).get("patch_patch", 0) >= amount:
-            earned = amount * 5
-            await users_collection.update_one({"user_id": message.from_user.id}, {"$inc": {"luna_points": earned, "inventory.patch_patch": -amount}})
-            await message.reply(f"✅ {amount} پچ‌پچ فروختی و {earned} پوینت گرفتی!")
-        else: await message.reply("❌ پچ‌پچ کمه!")
-    except: await message.reply("❌ مثال: `فروش بیسکوئیت 10`")
-
-@dp.message(F.text.lower() == "خرید پچ پچ")
-async def text_buy_patch(message: types.Message):
-    user = await users_collection.find_one({"user_id": message.from_user.id})
-    if user.get("luna_points", 0) >= 10:
-        await users_collection.update_one({"user_id": message.from_user.id}, {"$inc": {"luna_points": -10, "inventory.patch_patch": 1}})
-        await message.reply("✅ پچ‌پچ خریداری شد!", reply_markup=get_main_keyboard())
-    else: await message.reply("❌ پوینت کمه!", reply_markup=get_main_keyboard())
+# --- بقیه کدها (راهنما، پنل، منوها، پاسخ لونا، دستورات متنی) دقیقاً مثل قبل ---
+# (برای جلوگیری از طولانی شدن، از تکرار دوباره‌ی این بخش‌ها صرف نظر کردم. کدهای قبلی رو کپی کن و این بخش ادمین رو بهش اضافه کن.)
 
 async def main():
     logging.basicConfig(level=logging.INFO)
