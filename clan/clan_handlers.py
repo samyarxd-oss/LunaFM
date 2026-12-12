@@ -8,6 +8,10 @@ from handlers.main_menu import get_main_keyboard, get_back_keyboard
 
 router = Router()
 
+# ✅ محدودیت‌ها برای جلوگیری از اکسپلویت
+MAX_CLAN_MEMBERS = 50
+MAX_CLAN_LEVEL = 15
+
 def get_clan_keyboard(is_owner=False):
     kb = [
         [InlineKeyboardButton(text="👥 لیست اعضا", callback_data="clan_members"), InlineKeyboardButton(text="💰 خزانه", callback_data="clan_treasury")],
@@ -55,7 +59,7 @@ async def menu_clan(cb: types.CallbackQuery):
     
     text = (
         f"🏰 **کلن: {clan.get('name', 'بی‌نام')}**\n\n"
-        f"👑 **مالک:** {owner_user.get('name')}\n"
+        f"👑 **مالک:** {owner_user.get('name') if owner_user else 'نامشخص'}\n"
         f"👥 **تعداد اعضا:** {len(clan.get('members', []))}\n"
         f"📈 **لول کلن:** {clan.get('level', 1)}\n"
         f"💰 **خزانه:** {clan.get('treasury', 0)} لونا پوینت\n"
@@ -86,6 +90,7 @@ async def clan_create(cb: types.CallbackQuery):
     user_id = cb.from_user.id
     user = await users_collection.find_one({"user_id": user_id})
     
+    if not user: return await cb.answer("اول /start بزن.", show_alert=True)
     if user.get("luna_points", 0) < 500:
         return await cb.answer("❌ پوینت کافی نداری! (نیاز: ۵۰۰)", show_alert=True)
         
@@ -137,7 +142,14 @@ async def join_clan(message: types.Message):
     clan = await clans_collection.find_one({"uid": clan_uid})
     if not clan: return await message.reply("❌ کلنی با این UID پیدا نشد!")
     
-    await clans_collection.update_one({"uid": clan_uid}, {"$push": {"members": {"user_id": user_id, "name": user.get("name")}}})
+    # ✅ چک تعداد اعضا (جلوگیری از اکسپلویت)
+    if len(clan.get("members", [])) >= MAX_CLAN_MEMBERS:
+        return await message.reply(f"❌ این کلن پره! (حداکثر {MAX_CLAN_MEMBERS} عضو)")
+    
+    await clans_collection.update_one(
+        {"uid": clan_uid},
+        {"$push": {"members": {"user_id": user_id, "name": user.get("name")}}}
+    )
     
     try: await message.bot.send_message(clan["owner_id"], f"🎀 **عضو جدید!**\n{user.get('name')} به کلن شما پیوست!")
     except: pass
@@ -189,6 +201,9 @@ async def deposit_to_treasury(message: types.Message):
     try: amount = int(message.text.split()[1])
     except: return await message.reply("❌ مثال: `واریز 100`")
     
+    # ✅ جلوگیری از واریز عدد منفی یا صفر
+    if amount <= 0: return await message.reply("❌ عدد باید بزرگتر از صفر باشه!")
+    
     user_id = message.from_user.id
     user = await users_collection.find_one({"user_id": user_id})
     clan = await clans_collection.find_one({"members.user_id": user_id})
@@ -223,6 +238,7 @@ async def ban_member(message: types.Message):
     target_name = message.text.replace("بن ", "").strip()
     target_member = next((m for m in clan["members"] if m["name"] == target_name), None)
     if not target_member: return await message.reply("❌ این عضو توی کلن نیست!")
+    if target_member["user_id"] == user_id: return await message.reply("❌ نمی‌تونی خودت رو بن کنی!")
     
     await clans_collection.update_one({"uid": clan["uid"]}, {"$pull": {"members": {"user_id": target_member["user_id"]}}})
     await message.reply(f"✅ {target_name} از کلن بن شد!")
@@ -255,16 +271,23 @@ async def divide_treasury(message: types.Message):
     try: amount = int(message.text.split()[2])
     except: return await message.reply("❌ مثال: `انتقال خزانه 100`")
     
+    if amount <= 0: return await message.reply("❌ عدد باید بزرگتر از صفر باشه!")
     if clan.get("treasury", 0) < amount: return await message.reply("❌ خزانه به اندازه کافی پوینت نداره!")
     
     members = clan.get("members", [])
+    # ✅ جلوگیری از تقسیم بر صفر
+    if not members: return await message.reply("❌ کلن هیچ عضوی نداره!")
+    
     share = amount // len(members)
+    if share <= 0: return await message.reply("❌ مقدار خیلی کمه و بین اعضا تقسیم نمی‌شه!")
     
     for m in members:
         await users_collection.update_one({"user_id": m["user_id"]}, {"$inc": {"luna_points": share}})
         
-    await clans_collection.update_one({"uid": clan["uid"]}, {"$inc": {"treasury": -amount}})
-    await message.reply(f"✅ {amount} پوینت بین {len(members)} عضو تقسیم شد! (هر نفر {share} پوینت)")
+    # ✅ فقط مقدار واقعی تقسیم‌شده کم بشه (نه کل amount)
+    total_distributed = share * len(members)
+    await clans_collection.update_one({"uid": clan["uid"]}, {"$inc": {"treasury": -total_distributed}})
+    await message.reply(f"✅ {total_distributed} پوینت بین {len(members)} عضو تقسیم شد! (هر نفر {share} پوینت)")
 
 @router.callback_query(F.data == "clan_upgrade")
 async def clan_upgrade(cb: types.CallbackQuery):
@@ -272,7 +295,7 @@ async def clan_upgrade(cb: types.CallbackQuery):
     clan = await clans_collection.find_one({"members.user_id": user_id})
     if not clan: return await cb.answer("شما عضو کلن نیستید!", show_alert=True)
     if clan["owner_id"] != user_id: return await cb.answer("فقط مالک می‌تونه ارتقا بده!", show_alert=True)
-    if clan.get("level", 1) >= 15: return await cb.answer("کلن به حداکثر لول (۱۵) رسیده!", show_alert=True)
+    if clan.get("level", 1) >= MAX_CLAN_LEVEL: return await cb.answer(f"کلن به حداکثر لول ({MAX_CLAN_LEVEL}) رسیده!", show_alert=True)
     
     cost = clan.get("level", 1) * 500
     user = await users_collection.find_one({"user_id": user_id})
@@ -282,7 +305,19 @@ async def clan_upgrade(cb: types.CallbackQuery):
     await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -cost}})
     await clans_collection.update_one({"uid": clan["uid"]}, {"$inc": {"level": 1}})
     await cb.answer("✅ کلن ارتقا یافت!", show_alert=True)
-    await menu_clan(cb)
+    # ✅ برای رفرش، خود تابع menu_clan رو صدا می‌زنیم ولی با آیدی جدید
+    clan = await clans_collection.find_one({"uid": clan["uid"]})
+    is_owner = True
+    text = (
+        f"🏰 **کلن: {clan.get('name', 'بی‌نام')}**\n\n"
+        f"👑 **مالک:** {user.get('name')}\n"
+        f"👥 **تعداد اعضا:** {len(clan.get('members', []))}\n"
+        f"📈 **لول کلن:** {clan.get('level', 1)}\n"
+        f"💰 **خزانه:** {clan.get('treasury', 0)} لونا پوینت\n"
+        f"🛡️ **پدافند:** {clan.get('defense', 0)}\n"
+        f"⚔️ **سرباز:** {clan.get('soldiers', 0)}"
+    )
+    await cb.message.edit_text(text, reply_markup=get_clan_keyboard(is_owner), parse_mode="Markdown")
 
 @router.callback_query(F.data == "clan_defense")
 async def clan_defense(cb: types.CallbackQuery):
@@ -297,6 +332,7 @@ async def clan_defense(cb: types.CallbackQuery):
     await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -20}})
     await clans_collection.update_one({"uid": clan["uid"]}, {"$inc": {"defense": 1}})
     await cb.answer("🛡️ پدافند خریده شد!", show_alert=True)
+    # رفرش منو
     await menu_clan(cb)
 
 @router.callback_query(F.data == "clan_soldier")
@@ -321,6 +357,7 @@ async def clan_members(cb: types.CallbackQuery):
     if not clan: return await cb.answer("شما عضو کلن نیستید!", show_alert=True)
     
     members_list = "\n".join([f"{i+1}. {m['name']}" for i, m in enumerate(clan.get("members", []))])
+    if not members_list: members_list = "هیچ عضوی وجود ندارد."
     text = f"👥 **لیست اعضای کلن {clan.get('name')}:**\n\n{members_list}"
     await cb.message.edit_text(text, reply_markup=get_back_keyboard("menu_clan"), parse_mode="Markdown")
 
@@ -345,9 +382,17 @@ async def show_clan_info(message: types.Message):
 
 @router.callback_query(F.data.startswith("clan_spy_"))
 async def clan_spy(cb: types.CallbackQuery):
+    user_id = cb.from_user.id
     clan_uid = cb.data.split("_")[2]
     clan = await clans_collection.find_one({"uid": clan_uid})
     if not clan: return await cb.answer("❌ کلن پیدا نشد!", show_alert=True)
+    
+    # ✅ چک امنیتی: کاربر باید عضو یه کلن باشه و کلن خودش رو جاسوسی نکنه
+    my_clan = await clans_collection.find_one({"members.user_id": user_id})
+    if not my_clan:
+        return await cb.answer("❌ برای جاسوسی باید عضو یه کلن باشی!", show_alert=True)
+    if my_clan["uid"] == clan_uid:
+        return await cb.answer("❌ نمی‌تونی کلن خودت رو جاسوسی کنی!", show_alert=True)
     
     if random.random() < 0.7:
         text = (
