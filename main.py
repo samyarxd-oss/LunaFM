@@ -67,7 +67,6 @@ def get_main_keyboard():
 # --- دکمه‌های شیشه‌ای help ---
 def get_help_keyboard():
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📊 پنل من", callback_data="show_panel")],
         [InlineKeyboardButton(text="➕ افزودن به گروه خودت", url="https://t.me/LunaFMbot?startgroup=true")]
     ])
     return kb
@@ -233,28 +232,6 @@ async def cmd_help(message: types.Message):
     """
     await message.answer(help_text, parse_mode="Markdown", reply_markup=get_help_keyboard())
 
-# --- دکمه پنل و اینفو ---
-@dp.callback_query(F.data == "show_panel")
-async def show_panel_callback(callback: types.CallbackQuery):
-    user_id = callback.from_user.id
-    user = await users_collection.find_one({"user_id": user_id})
-    
-    if not user:
-        return await callback.answer("لطفاً اول /start رو بزن.", show_alert=True)
-        
-    panel_text = (
-        f"👤 **پنل کاربری شما**\n"
-        f"📛 اسم لونا: **{user['name']}**\n"
-        f"📈 لول: **{user['luna_level']}** (XP: {user['luna_xp']})\n"
-        f"🎂 سن لونا: **{user['luna_age']} سال**\n"
-        f"💰 لونا پوینت: **{user['luna_points']}**\n"
-        f"🍼 گشنگی: **{user['luna_hunger']}٪**\n\n"
-        f"🐱 تعداد گربه‌ها: 0 (به زودی)\n"
-        f"⛏️ لول ماینر: 0 (به زودی)"
-    )
-    
-    await callback.message.edit_text(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
-
 # --- دستور پنل (متنی) ---
 @dp.message(F.text.lower() == "پنل")
 async def cmd_panel(message: types.Message):
@@ -293,8 +270,7 @@ async def on_luna_called(message: types.Message):
     
     # 3. اگه کاربر ثبت‌نام نکرده باشه
     if not user:
-        await message.answer("لطفاً اول /start رو بزن.")
-        return
+        return await message.answer("هنوز اسم منو انتخاب نکردی! برو /start رو بزن تا باهام آشنا بشی 🐱")
     
     # 4. ادمین‌ها
     if user_id in ADMINS:
