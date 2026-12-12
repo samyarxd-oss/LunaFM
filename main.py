@@ -96,6 +96,11 @@ async def add_xp_and_check_level(user_id, xp_amount):
     )
     return {"xp": new_xp, "level": new_level, "age": new_age, "is_max": is_max}
 
+# --- دستور تست (برای اینکه ببینیم ربات توی گروه زنده‌ست یا نه) ---
+@dp.message(Command("test"))
+async def cmd_test(message: types.Message):
+    await message.answer("✅ ربات توی گروه زنده‌ست و داره پیام‌ها رو می‌خونه!")
+
 # --- دستور /start ---
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message, state: FSMContext):
@@ -252,30 +257,23 @@ async def cmd_panel(message: types.Message):
     
     await message.answer(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
-# --- صدا زدن لونا (بدون آنتی‌اسپم) ---
-@dp.message(F.text.lower().contains("لونا") | F.text.lower().contains("luna"))
-async def on_luna_called(message: types.Message):
+# --- تابع مشترک برای پاسخ دادن به لونا (هم برای کامند و هم برای پیام عادی) ---
+async def luna_response(message: types.Message):
     user_id = message.from_user.id
-    
     user = await users_collection.find_one({"user_id": user_id})
     
-    # چک کردن بلاک بودن
     if user and user.get("is_blocked"):
         return await message.answer("⛔ دسترسی شما توسط ادمین بسته شده.")
     
-    # چک جویین اجباری
     if not await is_member(user_id):
         return await message.answer("لطفاً اول در کانال @Magic_playlist عضو شوید.")
     
-    # اگه کاربر ثبت‌نام نکرده باشه
     if not user:
         return await message.answer("هنوز اسم منو انتخاب نکردی! برو /start رو بزن تا باهام آشنا بشی 🐱")
     
-    # ادمین‌ها
     if user_id in ADMINS:
         return await message.answer_photo(photo="https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", caption="👑 ادمین عزیز! لول و موجودی شما همیشه MAX است.")
 
-    # جایزه لونا (بدون تایمر، هر بار که صداش کنه)
     earned_points = random.randint(1, 5)
     
     await users_collection.update_one(
@@ -294,6 +292,17 @@ async def on_luna_called(message: types.Message):
     
     chosen = random.choice(luna_gallery)
     await message.answer_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
+
+# --- صدا زدن لونا با کامند (/luna) ---
+@dp.message(Command("luna"))
+@dp.message(Command("لونا"))
+async def on_luna_command(message: types.Message):
+    await luna_response(message)
+
+# --- صدا زدن لونا با متن عادی ---
+@dp.message(F.text.lower().contains("لونا") | F.text.lower().contains("luna"))
+async def on_luna_called(message: types.Message):
+    await luna_response(message)
 
 # --- اجرای همزمان وب‌سرور و ربات ---
 async def main():
