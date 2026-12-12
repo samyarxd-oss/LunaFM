@@ -3,6 +3,7 @@ import random
 import time
 import os
 import asyncio
+import re
 from aiohttp import web
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, types, F
@@ -35,7 +36,7 @@ users_collection = db["users"]
 class RegisterState(StatesGroup):
     waiting_for_name = State()
 
-# --- وب‌سرور برای Render و UptimeRobot ---
+# --- وب‌سرور برای Render ---
 async def handle(request):
     return web.Response(text="Luna Bot is Alive!")
 
@@ -53,26 +54,37 @@ async def is_member(user_id):
     try:
         member = await bot.get_chat_member(chat_id=SPONSOR_CHANNEL, user_id=user_id)
         return member.status in ["member", "administrator", "creator"]
-    except Exception as e:
-        logging.error(f"Error checking membership: {e}")
+    except:
         return False
 
-# --- دکمه‌های اصلی ---
+# --- دکمه‌های اصلی (دقیقاً طبق خواسته تو) ---
 def get_main_keyboard():
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🐱 مزرعه گربه‌ها", callback_data="farm")],
-        [InlineKeyboardButton(text="➕ افزودن به گروه خودت", url="https://t.me/LunaFMbot?startgroup=true")]
+        [
+            InlineKeyboardButton(text="🐱 مزرعه گربه‌ها", callback_data="menu_farm"),
+            InlineKeyboardButton(text="⛏️ ماینر", callback_data="menu_miner")
+        ],
+        [
+            InlineKeyboardButton(text="💎 بازار مالی لونا", callback_data="menu_exchange")
+        ],
+        [
+            InlineKeyboardButton(text="🏆 لیدربرد", callback_data="menu_leaderboard"),
+            InlineKeyboardButton(text="💼 کیف پول من", callback_data="menu_wallet")
+        ],
+        [
+            InlineKeyboardButton(text="➕ افزودن به گروه خودت", url="https://t.me/LunaFMbot?startgroup=true")
+        ]
     ])
     return kb
 
-# --- دکمه‌های شیشه‌ای help ---
-def get_help_keyboard():
+# --- دکمه بازگشت به منو ---
+def get_back_keyboard():
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="➕ افزودن به گروه خودت", url="https://t.me/LunaFMbot?startgroup=true")]
+        [InlineKeyboardButton(text="🔙 بازگشت به منو", callback_data="menu_main")]
     ])
     return kb
 
-# --- تابع محاسبه و ذخیره XP ---
+# --- تابع محاسبه XP ---
 async def add_xp_and_check_level(user_id, xp_amount):
     user = await users_collection.find_one({"user_id": user_id})
     if not user:
@@ -95,57 +107,23 @@ async def add_xp_and_check_level(user_id, xp_amount):
             "luna_age": new_age
         }}
     )
-    return {"xp": new_xp, "level": new_level, "age": new_age, "is_max": is_max}
-
-# --- دستور تست ---
-@dp.message(Command("test"))
-async def cmd_test(message: types.Message):
-    await message.answer("✅ ربات توی گروه زنده‌ست و داره پیام‌ها رو می‌خونه!")
-
-# --- دستور دیباگ (خیلی مهم!) ---
-@dp.message(Command("debug"))
-async def cmd_debug(message: types.Message):
-    user_id = message.from_user.id
-    text = (
-        f"🔍 **وضعیت دیباگ:**\n"
-        f"آیدی شما: `{user_id}`\n"
-        f"چت فعلی: `{message.chat.type}`\n\n"
-    )
-    
-    # چک دیتابیس
-    try:
-        user = await users_collection.find_one({"user_id": user_id})
-        if user:
-            text += "✅ شما توی دیتابیس ثبت‌نام کردی.\n"
-            text += f"اسم ثبت‌شده: `{user.get('name')}`\n"
-            text += f"پوینت: `{user.get('luna_points')}`\n"
-        else:
-            text += "❌ شما توی دیتابیس **ثبت‌نام نکردی**!\n(این یعنی ربات به همین دلیل جواب نمی‌ده)\n"
-    except Exception as e:
-        text += f"❌ خطا در اتصال به دیتابیس: `{e}`\n"
-        
-    # چک عضویت
-    if await is_member(user_id):
-        text += "✅ شما عضو کانال اسپانسر هستید.\n"
-    else:
-        text += "❌ شما عضو کانال اسپانسر **نیستید**!\n"
-        
-    await message.answer(text, parse_mode="Markdown")
 
 # --- دستور /start ---
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message, state: FSMContext):
     user_id = message.from_user.id
     
+    # چک جویین اجباری
     if not await is_member(user_id):
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="📢 عضویت در کانال", url="https://t.me/Magic_playlist")],
             [InlineKeyboardButton(text="✅ عضو شدم", callback_data="check_join")]
         ])
-        await message.answer("برای استفاده از ربات لطفاً اول در کانال ما عضو شوید:", reply_markup=kb)
+        await message.reply("برای استفاده از ربات لطفاً اول در کانال ما عضو شوید:", reply_markup=kb)
         return
 
     if message.chat.type == ChatType.PRIVATE:
+        # جواب /start توی پیوی
         private_welcome = (
             "درود ! من لونام 😶\n"
             "من یه فمبویم 👈👉\n"
@@ -156,28 +134,24 @@ async def cmd_start(message: types.Message, state: FSMContext):
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="➕ افزودن به گروه", url="https://t.me/LunaFMbot?startgroup=true")]
         ])
-        await message.answer(private_welcome, reply_markup=kb)
-        
-        user = await users_collection.find_one({"user_id": user_id})
-        if not user:
-            await message.answer("راستی! اسم منو چی میزاری؟😶")
-            await state.set_state(RegisterState.waiting_for_name)
+        await message.reply(private_welcome, reply_markup=kb)
             
     else:
+        # جواب /start توی گروه و شروع ثبت‌نام
         group_welcome = (
             "من لونام :) یه فمبوی بازیگوش👈👉 !\n"
             "اگه میخوای باهام ارتباط بگیری باید بلد باشی چطوری باهام رفتار کنی^^ "
             "و اگر نه باهات دوست نمیشم😶\n"
             "کافیه از /help استفاده کنی !"
         )
-        await message.answer(group_welcome)
+        await message.reply(group_welcome)
         
         user = await users_collection.find_one({"user_id": user_id})
         if not user:
-            await message.answer("حالا بگو ببینم، اسم منو چی میزاری؟😶")
+            await message.reply("س-سلام :) فکر کنم تو قراره صاحاب من باشی^^ اسم منو چی میزاری؟😶")
             await state.set_state(RegisterState.waiting_for_name)
         else:
-            await message.answer(f"خوش برگشتی {user['name']}! 🐱", reply_markup=get_main_keyboard())
+            await message.reply(f"خوش برگشتی {user['name']}! 🐱", reply_markup=get_main_keyboard())
 
 # --- دکمه بررسی عضویت ---
 @dp.callback_query(F.data == "check_join")
@@ -187,11 +161,14 @@ async def check_join_callback(callback: types.CallbackQuery, state: FSMContext):
     else:
         await callback.answer("❌ هنوز عضو نشدی!", show_alert=True)
 
-# --- دریافت اسم (ثبت‌نام) ---
+# --- دریافت اسم (فقط توی گروه) ---
 @dp.message(RegisterState.waiting_for_name, F.text)
 async def process_name(message: types.Message, state: FSMContext):
+    if message.chat.type == ChatType.PRIVATE:
+        return # توی پیوی اسم نمی‌گیریم
+        
     if message.text.startswith('/'):
-        await message.answer("لطفاً اسمت رو بدون اسلش (/) بفرست! 😅")
+        await message.reply("لطفاً اسمت رو بدون اسلش (/) بفرست! 😅")
         return
         
     user_name = message.text.strip()
@@ -200,7 +177,7 @@ async def process_name(message: types.Message, state: FSMContext):
     existing_user = await users_collection.find_one({"user_id": user_id})
     if existing_user:
         await state.clear()
-        await message.answer("شما قبلاً ثبت‌نام کردی! 🐱")
+        await message.reply("شما قبلاً ثبت‌نام کردی! 🐱")
         return
 
     new_user = {
@@ -218,7 +195,7 @@ async def process_name(message: types.Message, state: FSMContext):
     
     await users_collection.insert_one(new_user)
     
-    await message.answer(
+    await message.reply(
         f"وقتی گفت بگو یعنی الان اسمم **{user_name}** شده؟؟؟ چه باحاله🤗\n"
         "من الان ۲ سالمه D: اگه می‌خوای باهم ارتباط بگیری از /help استفاده کن",
         reply_markup=get_main_keyboard()
@@ -229,64 +206,77 @@ async def process_name(message: types.Message, state: FSMContext):
 @dp.message(Command("help"))
 async def cmd_help(message: types.Message):
     if not await is_member(message.from_user.id):
-        return await message.answer("لطفاً اول در کانال @Magic_playlist عضو شوید.")
+        return await message.reply("لطفاً اول در کانال @Magic_playlist عضو شوید.")
     
     help_text = """
 🌙 **درود! من لونام، راهنمای تو توی این بازی!** 🐱
 
-بذار سریع بهت بگم چطور با من بازی کنی:
-
-**1️⃣ صدا زدن من (Luna Call)**
-منو صدا بزن تا بهت لونا پوینت بدم! 
-
-**2️⃣ مراقب من باش (Hunger)**
-من هم گشنه می‌شم! 🥺 از **سوپرمارکت** برام غذا بخر.
-
-**3️⃣ نوازش من (Pet)**
-دکمه‌ی **«نازم کن»** رو بزن تا بهت جایزه بدم! 
-
-**4️⃣ شکار موش (Catch the Mouse)**
-یه موش بین ۳ سوراخ قایم شده. اگه درست حدس بزنی، جایزه می‌گیری! 🐭
-
-**5️⃣ ماینر (Miner)**
-یه ماینر بخر و بذار برات لونا پوینت دربیاره! ⛏️
-
-**6️⃣ مزرعه گربه‌ها (Cat Farm)**
-گربه بخر، بهشون شیر بده تا بزرگ بشن و تولیدمثل کنن! 🐱
-
-**7️⃣ بازار مالی لونا (Luna Exchange)**
-توی بازار مالی من، **لونا ارز** بخر و بفروش! 📈 
-
-**8️⃣ سطح و سن من (Level & Age)**
-اگه منو به سن ۹۰ برسونی، تگ **MAX (ریش سفید)** می‌گیری! 👑
-
-**9️⃣ لیدربرد (Leaderboard)**
-با بقیه کاربرا رقابت کن و ببین کی بالاتر از همه‌ست! 🏆
+**1️⃣ صدا زدن من:** منو صدا بزن تا بهت لونا پوینت بدم!
+**2️⃣ مراقب من باش:** از **سوپرمارکت** برام غذا بخر.
+**3️⃣ نوازش من:** دکمه‌ی **«نازم کن»** رو بزن!
+**4️⃣ شکار موش:** موش رو بین ۳ سوراخ پیدا کن!
+**5️⃣ ماینر:** ماینر بخر تا برات پوینت دربیاره!
+**6️⃣ مزرعه گربه‌ها:** گربه بخر و بهشون شیر بده!
+**7️⃣ بازار مالی:** **لونا ارز** بخر و بفروش!
+**8️⃣ سطح و سن:** با گرفتن XP، من بزرگ‌تر می‌شم. به سن ۹۰ برسون تا **MAX** بشم!
+**9️⃣ لیدربرد:** با بقیه رقابت کن!
 
 ✨ **حالا برو صدام کن، منتظرتم!** 🌙🐱
     """
-    await message.answer(help_text, parse_mode="Markdown", reply_markup=get_help_keyboard())
+    await message.reply(help_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
-# --- دستور پنل ---
-@dp.message(F.text.lower() == "پنل")
-async def cmd_panel(message: types.Message):
-    user_id = message.from_user.id
+# --- مدیریت دکمه‌های شیشه‌ای (ویرایش متن) ---
+@dp.callback_query(F.data.startswith("menu_"))
+async def menu_callbacks(callback: types.CallbackQuery):
+    action = callback.data.split("_")[1]
+    user_id = callback.from_user.id
     user = await users_collection.find_one({"user_id": user_id})
     
-    if not user:
-        return await message.answer("لطفاً اول /start رو بزن.")
-        
-    panel_text = (
-        f"👤 **پنل کاربری شما**\n"
-        f"📛 اسم لونا: **{user['name']}**\n"
-        f"📈 لول: **{user['luna_level']}** (XP: {user['luna_xp']})\n"
-        f"🎂 سن لونا: **{user['luna_age']} سال**\n"
-        f"💰 لونا پوینت: **{user['luna_points']}**\n"
-        f"🍼 گشنگی: **{user['luna_hunger']}٪**\n\n"
-        f"🐱 تعداد گربه‌ها: 0 (به زودی)\n"
-        f"⛏️ لول ماینر: 0 (به زودی)"
-    )
-    await message.answer(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
+    if not user and action != "main":
+        await callback.answer("لطفاً اول /start رو بزن.", show_alert=True)
+        return
+
+    if action == "main":
+        await callback.message.edit_text(
+            "منوی اصلی لونا:",
+            reply_markup=get_main_keyboard()
+        )
+    elif action == "farm":
+        await callback.message.edit_text(
+            "🐱 **مزرعه گربه‌ها**\nبه زودی...",
+            reply_markup=get_back_keyboard(),
+            parse_mode="Markdown"
+        )
+    elif action == "miner":
+        await callback.message.edit_text(
+            "⛏️ **ماینر**\nبه زودی...",
+            reply_markup=get_back_keyboard(),
+            parse_mode="Markdown"
+        )
+    elif action == "exchange":
+        await callback.message.edit_text(
+            "💎 **بازار مالی لونا**\nبه زودی...",
+            reply_markup=get_back_keyboard(),
+            parse_mode="Markdown"
+        )
+    elif action == "leaderboard":
+        await callback.message.edit_text(
+            "🏆 **لیدربرد**\nبه زودی...",
+            reply_markup=get_back_keyboard(),
+            parse_mode="Markdown"
+        )
+    elif action == "wallet":
+        panel_text = (
+            f"👤 **پنل کاربری شما**\n"
+            f"📛 اسم لونا: **{user['name']}**\n"
+            f"📈 لول: **{user['luna_level']}** (XP: {user['luna_xp']})\n"
+            f"🎂 سن لونا: **{user['luna_age']} سال**\n"
+            f"💰 لونا پوینت: **{user['luna_points']}**\n"
+            f"🍼 گشنگی: **{user['luna_hunger']}٪**\n\n"
+            f"🐱 تعداد گربه‌ها: 0 (به زودی)\n"
+            f"⛏️ لول ماینر: 0 (به زودی)"
+        )
+        await callback.message.edit_text(panel_text, parse_mode="Markdown", reply_markup=get_back_keyboard())
 
 # --- تابع مشترک برای پاسخ دادن به لونا ---
 async def luna_response(message: types.Message):
@@ -294,16 +284,16 @@ async def luna_response(message: types.Message):
     user = await users_collection.find_one({"user_id": user_id})
     
     if user and user.get("is_blocked"):
-        return await message.answer("⛔ دسترسی شما توسط ادمین بسته شده.")
+        return await message.reply("⛔ دسترسی شما توسط ادمین بسته شده.")
     
     if not await is_member(user_id):
-        return await message.answer("لطفاً اول در کانال @Magic_playlist عضو شوید.")
+        return await message.reply("لطفاً اول در کانال @Magic_playlist عضو شوید.")
     
     if not user:
-        return await message.answer("هنوز اسم منو انتخاب نکردی! برو /start رو بزن تا باهام آشنا بشی 🐱")
+        return await message.reply("هنوز اسم منو انتخاب نکردی! برو /start رو بزن تا باهام آشنا بشی 🐱")
     
     if user_id in ADMINS:
-        return await message.answer("👑 ادمین عزیز! لول و موجودی شما همیشه MAX است.")
+        return await message.reply("👑 ادمین عزیز! لول و موجودی شما همیشه MAX است.")
 
     earned_points = random.randint(1, 5)
     
@@ -311,7 +301,6 @@ async def luna_response(message: types.Message):
         {"user_id": user_id},
         {"$inc": {"luna_points": earned_points}}
     )
-    
     await add_xp_and_check_level(user_id, 2)
     
     luna_gallery = [
@@ -324,22 +313,57 @@ async def luna_response(message: types.Message):
     chosen = random.choice(luna_gallery)
     
     try:
-        await message.answer_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
+        await message.reply_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
     except Exception as e:
         logging.error(f"Photo send error: {e}")
-        await message.answer(chosen["caption"], parse_mode="Markdown")
+        await message.reply(chosen["caption"], parse_mode="Markdown")
 
-# --- ثبت هندلر کامند /luna ---
+# --- ثبت هندلر برای پیام‌های عادی و کامند ---
 @dp.message(Command("luna", "لونا"))
 async def on_luna_command(message: types.Message):
     await luna_response(message)
 
-# --- ثبت هندلر متن عادی ---
 @dp.message(F.text.lower().contains("لونا") | F.text.lower().contains("luna"))
 async def on_luna_called(message: types.Message):
     await luna_response(message)
 
-# --- اجرای همزمان وب‌سرور و ربات ---
+# --- دستورات ادمین ---
+@dp.message(F.text.startswith("rem #"))
+async def admin_remove_user(message: types.Message):
+    if message.from_user.id not in ADMINS: return
+    try:
+        target_uid = int(message.text.split("#")[1].strip())
+        await users_collection.update_one({"user_id": target_uid}, {"$set": {"is_blocked": True}})
+        await message.reply(f"✅ کاربر {target_uid} بلاک شد.")
+    except: await message.reply("❌ فرمت اشتباه. مثال: `rem #123456`")
+
+@dp.message(F.text.startswith("افزودن #"))
+async def admin_add_points(message: types.Message):
+    if message.from_user.id not in ADMINS: return
+    try:
+        parts = message.text.split()
+        target_uid = int(parts[1].replace("#", ""))
+        amount = int(parts[2])
+        await users_collection.update_one({"user_id": target_uid}, {"$inc": {"luna_points": amount}})
+        await message.reply(f"✅ {amount} لونا پوینت به کاربر {target_uid} اضافه شد.")
+    except: await message.reply("❌ فرمت اشتباه. مثال: `افزودن #123456 500`")
+
+@dp.message(F.text.startswith("برداشت #"))
+async def admin_remove_points(message: types.Message):
+    if message.from_user.id not in ADMINS: return
+    try:
+        parts = message.text.split()
+        target_uid = int(parts[1].replace("#", ""))
+        amount = int(parts[2])
+        user = await users_collection.find_one({"user_id": target_uid})
+        if user and user["luna_points"] >= amount:
+            await users_collection.update_one({"user_id": target_uid}, {"$inc": {"luna_points": -amount}})
+            await message.reply(f"✅ {amount} لونا پوینت از کاربر {target_uid} کم شد.")
+        else:
+            await message.reply("❌ کاربر موجودی کافی ندارد!")
+    except: await message.reply("❌ فرمت اشتباه. مثال: `برداشت #123456 500`")
+
+# --- اجرای ربات ---
 async def main():
     logging.basicConfig(level=logging.INFO)
     await start_web_server()
