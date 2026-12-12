@@ -176,8 +176,6 @@ async def process_name(message: types.Message, state: FSMContext):
         "luna_hunger": 100,
         "inventory": {"milk": 0, "strawberry": 0, "cake": 0},
         "is_blocked": False,
-        "last_pet_time": 0,
-        "last_mouse_time": 0,
         "last_hunger_update": time.time()
     }
     
@@ -202,25 +200,25 @@ async def cmd_help(message: types.Message):
 بذار سریع بهت بگم چطور با من بازی کنی:
 
 **1️⃣ صدا زدن من (Luna Call)**
-منو صدا بزن تا بهت لونا پوینت بدم! (ولی حواست باشه هر چند دقیقه یک بار، وگرنه ازت سوال ریاضی می‌پرسم 😼)
+منو صدا بزن تا بهت لونا پوینت بدم! 
 
 **2️⃣ مراقب من باش (Hunger)**
 من هم گشنه می‌شم! 🥺 از **سوپرمارکت** برام غذا بخر. (توت‌فرنگی و کیک بیشتر از شیر بهم انرژی می‌دن!)
 
 **3️⃣ نوازش من (Pet)**
-دکمه‌ی **«نازم کن»** رو بزن تا بهت جایزه بدم! (هر ۳ دقیقه یک بار)
+دکمه‌ی **«نازم کن»** رو بزن تا بهت جایزه بدم! 
 
 **4️⃣ شکار موش (Catch the Mouse)**
 یه موش بین ۳ سوراخ قایم شده. اگه درست حدس بزنی، جایزه می‌گیری! 🐭
 
 **5️⃣ ماینر (Miner)**
-یه ماینر بخر و بذار برات لونا پوینت دربیاره! ⛏️ می‌تونی ارتقاش بدی که بیشتر پوینت بده.
+یه ماینر بخر و بذار برات لونا پوینت دربیاره! ⛏️
 
 **6️⃣ مزرعه گربه‌ها (Cat Farm)**
-گربه بخر، بهشون شیر بده تا بزرگ بشن و تولیدمثل کنن! 🐱 هر بچه گربه‌ی جدید برات لونا پوینت میاره.
+گربه بخر، بهشون شیر بده تا بزرگ بشن و تولیدمثل کنن! 🐱
 
 **7️⃣ بازار مالی لونا (Luna Exchange)**
-اگه می‌خوای حرفه‌ای بشی، توی بازار مالی من، **لونا ارز** بخر و بفروش! 📈 قیمت‌ها لحظه‌ای تغییر می‌کنن.
+توی بازار مالی من، **لونا ارز** بخر و بفروش! 📈 
 
 **8️⃣ سطح و سن من (Level & Age)**
 با گرفتن XP، لول و سن من بالا می‌ره. اگه منو به سن ۹۰ برسونی، تگ **MAX (ریش سفید)** می‌گیری! 👑
@@ -254,53 +252,35 @@ async def cmd_panel(message: types.Message):
     
     await message.answer(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
-# --- صدا زدن لونا ---
-@dp.message(F.text.lower().in_(["لونا", "luna"]))
+# --- صدا زدن لونا (بدون آنتی‌اسپم) ---
+@dp.message(F.text.lower().contains("لونا") | F.text.lower().contains("luna"))
 async def on_luna_called(message: types.Message):
     user_id = message.from_user.id
     
     user = await users_collection.find_one({"user_id": user_id})
+    
+    # چک کردن بلاک بودن
     if user and user.get("is_blocked"):
         return await message.answer("⛔ دسترسی شما توسط ادمین بسته شده.")
     
+    # چک جویین اجباری
     if not await is_member(user_id):
         return await message.answer("لطفاً اول در کانال @Magic_playlist عضو شوید.")
     
+    # اگه کاربر ثبت‌نام نکرده باشه
     if not user:
         return await message.answer("هنوز اسم منو انتخاب نکردی! برو /start رو بزن تا باهام آشنا بشی 🐱")
     
+    # ادمین‌ها
     if user_id in ADMINS:
         return await message.answer_photo(photo="https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", caption="👑 ادمین عزیز! لول و موجودی شما همیشه MAX است.")
 
-    current_time = time.time()
-    last_call = user.get("last_luna_call", 0)
-    
-    if current_time - last_call < 120:
-        spam_count = user.get("spam_count", 0) + 1
-        await users_collection.update_one({"user_id": user_id}, {"$set": {"spam_count": spam_count}})
-        
-        if spam_count > 3:
-            math_questions = [
-                ("و-وایسا ! 2+2 چند میشه:)؟", "4"),
-                ("صبر کن 👈👉 2×2 تا چندتا میشه^^", "4"),
-                ("3+5 چندتا میشه ؟🥺", "8"),
-                ("5+5 میشه چند بابا/مامان؟", "10")
-            ]
-            q, a = random.choice(math_questions)
-            await users_collection.update_one({"user_id": user_id}, {"$set": {"current_question": a}})
-            return await message.answer(f"{q}\n\n(جواب رو توی جمله‌ت بگو!)")
-        else:
-            return await message.answer("هنوز خسته‌ام، یه کم دیگه صبر کن! 😴")
-    
+    # جایزه لونا (بدون تایمر، هر بار که صداش کنه)
     earned_points = random.randint(1, 5)
     
     await users_collection.update_one(
         {"user_id": user_id},
-        {"$set": {
-            "last_luna_call": current_time,
-            "spam_count": 0
-        },
-        "$inc": {"luna_points": earned_points}}
+        {"$inc": {"luna_points": earned_points}}
     )
     
     await add_xp_and_check_level(user_id, 2)
@@ -314,24 +294,6 @@ async def on_luna_called(message: types.Message):
     
     chosen = random.choice(luna_gallery)
     await message.answer_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
-
-# --- هندل کردن جواب سوال ریاضی ---
-@dp.message(F.text)
-async def handle_math_answer(message: types.Message):
-    user_id = message.from_user.id
-    user = await users_collection.find_one({"user_id": user_id})
-    
-    if user and "current_question" in user:
-        correct_answer = user["current_question"]
-        if correct_answer in message.text:
-            await users_collection.update_one({"user_id": user_id}, {"$unset": {"current_question": ""}})
-            earned = random.randint(1, 5)
-            await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": earned}})
-            await add_xp_and_check_level(user_id, 2)
-            return await message.answer(f"آفرین! درست جواب دادی. بفرما **{earned} لونا پوینت** 🎀")
-        else:
-            await users_collection.update_one({"user_id": user_id}, {"$unset": {"current_question": ""}})
-            return await message.answer("ببخشید ولی زدم گوگل جوابت اشتباه بود لونا نمیدم قهرم:(")
 
 # --- اجرای همزمان وب‌سرور و ربات ---
 async def main():
