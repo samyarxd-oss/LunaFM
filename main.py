@@ -22,6 +22,7 @@ PORT = int(os.environ.get("PORT", 8080))
 # --- تنظیمات اولیه ---
 SPONSOR_CHANNEL = "@Magic_playlist"
 ADMINS = [8222258608, 8871307379, 8819768041]
+LUNA_COIN_PRICE = 5 # قیمت پایه هر لونا ارز به لونا پوینت
 
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
@@ -31,7 +32,7 @@ cluster = AsyncIOMotorClient(MONGO_URI)
 db = cluster["LunaGame"]
 users_collection = db["users"]
 
-# --- وضعیت‌های ثبت‌نام ---
+# --- وضعیت‌های ربات ---
 class RegisterState(StatesGroup):
     waiting_for_name = State()
 
@@ -48,7 +49,7 @@ async def start_web_server():
     await site.start()
     logging.info(f"Web server started on port {PORT}")
 
-# --- تابع چک کردن عضویت ---
+# --- چک کردن عضویت ---
 async def is_member(user_id):
     try:
         member = await bot.get_chat_member(chat_id=SPONSOR_CHANNEL, user_id=user_id)
@@ -56,7 +57,7 @@ async def is_member(user_id):
     except:
         return False
 
-# --- کیبوردهای شیشه‌ای ---
+# --- کیبوردها ---
 def get_main_keyboard():
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [
@@ -76,9 +77,9 @@ def get_main_keyboard():
     ])
     return kb
 
-def get_back_keyboard():
+def get_back_keyboard(callback_data="menu_main"):
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🔙 بازگشت به منو", callback_data="menu_main")]
+        [InlineKeyboardButton(text="🔙 بازگشت", callback_data=callback_data)]
     ])
     return kb
 
@@ -111,8 +112,7 @@ async def cmd_start(message: types.Message, state: FSMContext):
             [InlineKeyboardButton(text="📢 عضویت در کانال", url="https://t.me/Magic_playlist")],
             [InlineKeyboardButton(text="✅ عضو شدم", callback_data="check_join")]
         ])
-        await message.reply("برای استفاده از ربات لطفاً اول در کانال ما عضو شوید:", reply_markup=kb)
-        return
+        return await message.reply("برای استفاده از ربات لطفاً اول در کانال ما عضو شوید:", reply_markup=kb)
 
     if message.chat.type == ChatType.PRIVATE:
         private_welcome = (
@@ -126,7 +126,6 @@ async def cmd_start(message: types.Message, state: FSMContext):
             [InlineKeyboardButton(text="➕ افزودن به گروه", url="https://t.me/LunaFMbot?startgroup=true")]
         ])
         await message.reply(private_welcome, reply_markup=kb)
-            
     else:
         group_welcome = (
             "من لونام :) یه فمبوی بازیگوش👈👉 !\n"
@@ -154,15 +153,12 @@ async def check_join_callback(callback: types.CallbackQuery):
 @dp.message(RegisterState.waiting_for_name, F.text)
 async def process_name(message: types.Message, state: FSMContext):
     if message.chat.type == ChatType.PRIVATE: return
-        
-    if message.text.startswith('/'):
-        return await message.reply("لطفاً اسمت رو بدون اسلش (/) بفرست! 😅")
+    if message.text.startswith('/'): return await message.reply("لطفاً اسمت رو بدون اسلش (/) بفرست! 😅")
         
     user_name = message.text.strip()
     user_id = message.from_user.id
     
-    existing_user = await users_collection.find_one({"user_id": user_id})
-    if existing_user:
+    if await users_collection.find_one({"user_id": user_id}):
         await state.clear()
         return await message.reply("شما قبلاً ثبت‌نام کردی! 🐱")
 
@@ -181,13 +177,8 @@ async def process_name(message: types.Message, state: FSMContext):
     )
     await state.clear()
 
-# --- دستور /help ---
-@dp.message(Command("help"))
-async def cmd_help(message: types.Message):
-    if not await is_member(message.from_user.id):
-        return await message.reply("لطفاً اول در کانال @Magic_playlist عضو شوید.")
-    
-    help_text = """
+# --- متن راهنما (Help) ---
+HELP_TEXT = """
 🌙 **درود! من لونام، راهنمای تو توی این بازی!** 🐱
 
 **1️⃣ صدا زدن من:** منو صدا بزن تا بهت لونا پوینت بدم! (هر ۲ دقیقه)
@@ -198,18 +189,48 @@ async def cmd_help(message: types.Message):
 **6️⃣ لیدربرد:** با بقیه رقابت کن!
 
 ✨ **حالا برو صدام کن، منتظرتم!** 🌙🐱
-    """
-    await message.reply(help_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
+"""
 
-# --- مدیریت دکمه‌های شیشه‌ای (ویرایش متن) ---
-@dp.callback_query(F.data.startswith("menu_"))
+# --- دستورات help و راهنما و پنل ---
+@dp.message(Command("help"))
+async def cmd_help(message: types.Message):
+    if not await is_member(message.from_user.id):
+        return await message.reply("لطفاً اول در کانال @Magic_playlist عضو شوید.")
+    await message.reply(HELP_TEXT, parse_mode="Markdown", reply_markup=get_main_keyboard())
+
+@dp.message(F.text.lower() == "راهنما")
+async def cmd_rahnama(message: types.Message):
+    if not await is_member(message.from_user.id):
+        return await message.reply("لطفاً اول در کانال @Magic_playlist عضو شوید.")
+    await message.reply(HELP_TEXT, parse_mode="Markdown", reply_markup=get_main_keyboard())
+
+@dp.message(F.text.lower() == "پنل")
+async def cmd_panel(message: types.Message):
+    user = await users_collection.find_one({"user_id": message.from_user.id})
+    if not user:
+        return await message.reply("لطفاً اول /start رو بزن.")
+    
+    panel_text = (
+        f"👤 **پنل کاربری شما**\n"
+        f"📛 اسم لونا: **{user['name']}**\n"
+        f"📈 لول: **{user['luna_level']}** (XP: {user['luna_xp']})\n"
+        f"🎂 سن لونا: **{user['luna_age']} سال**\n"
+        f"💰 لونا پوینت: **{user['luna_points']}**\n"
+        f"🪙 لونا ارز: **{user.get('luna_coin', 0)}**\n"
+        f"🍼 گشنگی: **{user['luna_hunger']}٪**\n\n"
+        f"🐱 تعداد گربه‌ها: {user.get('cats', 0)}\n"
+        f"⛏️ لول ماینر: {user.get('miner_level', 0)}"
+    )
+    await message.reply(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
+
+# --- مدیریت دکمه‌های شیشه‌ای ---
+@dp.callback_query(F.data.startswith("menu_") | F.data.startswith("ex_"))
 async def menu_callbacks(callback: types.CallbackQuery):
-    action = callback.data.split("_")[1]
+    action = callback.data.split("_")[1] if callback.data.startswith("menu_") else callback.data
     user_id = callback.from_user.id
     user = await users_collection.find_one({"user_id": user_id})
     
-    if not user and action != "main":
-        return await callback.answer("لطفاً اول /start رو بزن.", show_alert=True)
+    if not user: return await callback.answer("لطفاً اول /start رو بزن.", show_alert=True)
 
     if action == "main":
         await callback.message.edit_text("منوی اصلی لونا:", reply_markup=get_main_keyboard())
@@ -217,12 +238,7 @@ async def menu_callbacks(callback: types.CallbackQuery):
     elif action == "farm":
         cats = user.get("cats", 0)
         milk = user.get("inventory", {}).get("milk", 0)
-        text = (
-            f"🐱 **مزرعه گربه‌ها**\n"
-            f"تعداد گربه‌ها: {cats}\n"
-            f"شیر موجود: {milk}\n\n"
-            f"هر گربه برای بزرگ شدن به شیر نیاز داره."
-        )
+        text = f"🐱 **مزرعه گربه‌ها**\nتعداد گربه‌ها: {cats}\nشیر موجود: {milk}\n\nهر گربه برای بزرگ شدن به شیر نیاز داره."
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🐈 خرید گربه (۱۰۰ پوینت)", callback_data="farm_buy_cat")],
             [InlineKeyboardButton(text="🥛 خرید شیر (۱۰ پوینت)", callback_data="farm_buy_milk")],
@@ -232,38 +248,89 @@ async def menu_callbacks(callback: types.CallbackQuery):
 
     elif action == "miner":
         m_lvl = user.get("miner_level", 0)
-        if m_lvl == 0:
-            text = "⛏️ **ماینر**\nشما هنوز ماینر ندارید!\nقیمت خرید: ۱۰۰ لونا پوینت"
-            kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="خرید ماینر", callback_data="miner_buy")],
-                [InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]
-            ])
-        else:
-            text = f"⛏️ **ماینر**\nلول ماینر: {m_lvl}\nبرای ارتقا به لول بعدی نیاز به پوینت دارید."
-            kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="ارتقا ماینر", callback_data="miner_upgrade")],
-                [InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]
-            ])
+        text = "⛏️ **ماینر**\nشما هنوز ماینر ندارید!\nقیمت خرید: ۱۰۰ لونا پوینت" if m_lvl == 0 else f"⛏️ **ماینر**\nلول ماینر: {m_lvl}\nبرای ارتقا نیاز به پوینت دارید."
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="خرید ماینر" if m_lvl == 0 else "ارتقا ماینر", callback_data="miner_buy")],
+            [InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]
+        ])
         await callback.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
 
+    # --- بخش بازار مالی ---
     elif action == "exchange":
         text = (
             f"💎 **بازار مالی لونا**\n"
-            f"لونا پوینت شما: {user.get('luna_points', 0)}\n"
-            f"لونا ارز شما: {user.get('luna_coin', 0)}\n"
-            f"قیمت لحظه‌ای: ۵.۲ لونا پوینت\n\n"
-            f"در حال توسعه..."
+            f"💰 لونا پوینت: {user.get('luna_points', 0)}\n"
+            f"🪙 لونا ارز: {user.get('luna_coin', 0)}\n"
+            f"📈 قیمت هر واحد: {LUNA_COIN_PRICE} پوینت\n\n"
+            f"می‌خوای چیکار کنی؟"
         )
-        await callback.message.edit_text(text, reply_markup=get_back_keyboard(), parse_mode="Markdown")
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🟢 خرید لونا ارز", callback_data="ex_buy_0")],
+            [InlineKeyboardButton(text="🔴 فروش لونا ارز", callback_data="ex_sell_0")],
+            [InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]
+        ])
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
+
+    # --- بخش تنظیم مقدار خرید/فروش ---
+    elif action.startswith("buy_") or action.startswith("sell_"):
+        parts = action.split("_")
+        mode = parts[0] # buy or sell
+        amount = int(parts[1])
+        
+        mode_name = "خرید" if mode == "buy" else "فروش"
+        price = amount * LUNA_COIN_PRICE
+        
+        text = (
+            f"💎 **تنظیم مقدار {mode_name}**\n\n"
+            f"📊 مقدار انتخابی: **{amount}** لونا ارز\n"
+            f"💰 قیمت کل: **{price}** لونا پوینت\n\n"
+            f"برای تغییر مقدار از دکمه‌های زیر استفاده کن:"
+        )
+        
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(text="زیاد <", callback_data=f"ex_{mode}_{amount + 5}"),
+                InlineKeyboardButton(text=f" {amount} ", callback_data="ignore"),
+                InlineKeyboardButton(text="> کم", callback_data=f"ex_{mode}_{max(0, amount - 5)}")
+            ],
+            [InlineKeyboardButton(text="✅ ثبت", callback_data=f"ex_submit_{mode}_{amount}")],
+            [InlineKeyboardButton(text="🔙 انصراف", callback_data="menu_exchange")]
+        ])
+        await callback.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
+        
+    # --- ثبت نهایی خرید/فروش ---
+    elif action.startswith("submit_"):
+        parts = action.split("_")
+        mode = parts[1] # buy or sell
+        amount = int(parts[2])
+        
+        if amount == 0:
+            return await callback.answer("❌ مقدار نمی‌تونه صفر باشه!", show_alert=True)
+            
+        price = amount * LUNA_COIN_PRICE
+        
+        if mode == "buy":
+            if user.get("luna_points", 0) >= price:
+                await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -price, "luna_coin": amount}})
+                await callback.answer("✅ خرید با موفقیت انجام شد!", show_alert=True)
+                # برگشت به صفحه اصلی بازار
+                await callback.message.edit_text("💎 معامله با موفقیت ثبت شد!", reply_markup=get_back_keyboard("menu_exchange"))
+            else:
+                await callback.answer("❌ لونا پوینت کافی نداری!", show_alert=True)
+        else:
+            if user.get("luna_coin", 0) >= amount:
+                await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": price, "luna_coin": -amount}})
+                await callback.answer("✅ فروش با موفقیت انجام شد!", show_alert=True)
+                await callback.message.edit_text("💎 معامله با موفقیت ثبت شد!", reply_markup=get_back_keyboard("menu_exchange"))
+            else:
+                await callback.answer("❌ لونا ارز کافی نداری!", show_alert=True)
 
     elif action == "leaderboard":
-        # گرفتن ۱۰ نفر برتر
         top_users = await users_collection.find().sort("luna_points", -1).limit(10).to_list(10)
         text = "🏆 **لیدربرد کامیونیتی لونا**\n\n"
         for idx, u in enumerate(top_users):
             tag = "👑 (ریش سفید)" if u.get("luna_age", 2) >= 90 else ""
             text += f"{idx+1}. {u.get('name', 'ناشناس')} - {u.get('luna_points', 0)} پوینت {tag}\n"
-        
         await callback.message.edit_text(text, reply_markup=get_back_keyboard(), parse_mode="Markdown")
 
     elif action == "wallet":
@@ -280,7 +347,7 @@ async def menu_callbacks(callback: types.CallbackQuery):
         )
         await callback.message.edit_text(panel_text, parse_mode="Markdown", reply_markup=get_back_keyboard())
 
-# --- دکمه‌های خرید (Farm & Miner) ---
+# --- دکمه‌های خرید گربه و ماینر ---
 @dp.callback_query(F.data == "farm_buy_cat")
 async def farm_buy_cat(callback: types.CallbackQuery):
     user_id = callback.from_user.id
@@ -288,7 +355,7 @@ async def farm_buy_cat(callback: types.CallbackQuery):
     if user.get("luna_points", 0) >= 100:
         await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -100, "cats": 1}})
         await callback.answer("✅ یک گربه خریداری شد!", show_alert=True)
-        await menu_callbacks(callback) # ویرایش صفحه
+        await menu_callbacks(callback)
     else:
         await callback.answer("❌ لونا پوینت کافی نداری!", show_alert=True)
 
@@ -303,19 +370,15 @@ async def miner_buy(callback: types.CallbackQuery):
     else:
         await callback.answer("❌ لونا پوینت کافی نداری!", show_alert=True)
 
-# --- پاسخ به لونا (با کول‌داون ۲ دقیقه و ۴۵٪ شانس عکس) ---
+# --- پاسخ به لونا ---
 async def luna_response(message: types.Message):
     user_id = message.from_user.id
     user = await users_collection.find_one({"user_id": user_id})
     
-    if user and user.get("is_blocked"):
-        return await message.reply("⛔ دسترسی شما توسط ادمین بسته شده.")
-    if not await is_member(user_id):
-        return await message.reply("لطفاً اول در کانال @Magic_playlist عضو شوید.")
-    if not user:
-        return await message.reply("هنوز اسم منو انتخاب نکردی! برو /start رو بزن تا باهام آشنا بشی 🐱")
+    if user and user.get("is_blocked"): return await message.reply("⛔ دسترسی شما توسط ادمین بسته شده.")
+    if not await is_member(user_id): return await message.reply("لطفاً اول در کانال @Magic_playlist عضو شوید.")
+    if not user: return await message.reply("هنوز اسم منو انتخاب نکردی! برو /start رو بزن تا باهام آشنا بشی 🐱")
     
-    # کول‌داون ۲ دقیقه
     current_time = time.time()
     last_call = user.get("last_luna_call", 0)
     if current_time - last_call < 120:
@@ -323,10 +386,7 @@ async def luna_response(message: types.Message):
         return await message.reply(f"هنوز خسته‌ام، {remaining} ثانیه دیگه صبر کن! 😴")
 
     earned_points = random.randint(1, 5)
-    await users_collection.update_one(
-        {"user_id": user_id},
-        {"$set": {"last_luna_call": current_time}, "$inc": {"luna_points": earned_points}}
-    )
+    await users_collection.update_one({"user_id": user_id}, {"$set": {"last_luna_call": current_time}, "$inc": {"luna_points": earned_points}})
     await add_xp_and_check_level(user_id, 2)
     
     luna_gallery = [
@@ -335,18 +395,12 @@ async def luna_response(message: types.Message):
         {"photo": "https://i.postimg.cc/7L14YFyf/In-Shot-20261212-042237185.jpg", "caption": f"Hꪱׁׅ  ꩇׁׅ݊ᨮ꫶ׁׅ֮ ɑׁׅ֮ꪀׁׅᧁׁꫀׁׅܻᥣׁׅ֪  𝜗𝜚⋆₊˚ \n**{earned_points} لونا پوینت** ⋆˚꩜｡"},
         {"photo": "https://i.postimg.cc/QMZsDXwW/In-Shot-20261212-042301689.jpg", "caption": f"انقدر صدام نکن بیترادب😿 ولی میبخشمت👈👉 **{earned_points} لونا پوینت**"}
     ]
-    
     chosen = random.choice(luna_gallery)
     
-    # شانس ۴۵ درصد برای ارسال عکس
     if random.random() < 0.45:
-        try:
-            await message.reply_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
-        except Exception as e:
-            logging.error(f"Photo error: {e}")
-            await message.reply(chosen["caption"], parse_mode="Markdown")
+        try: await message.reply_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
+        except: await message.reply(chosen["caption"], parse_mode="Markdown")
     else:
-        # ۵۵ درصد فقط متن ارسال میشه
         await message.reply(chosen["caption"], parse_mode="Markdown")
 
 # --- ثبت هندلرها ---
