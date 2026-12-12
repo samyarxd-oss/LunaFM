@@ -48,7 +48,6 @@ def get_xp_bar(xp):
     filled = min(4, (xp % 10) // 2)
     return "●" * filled + "○" * (4 - filled)
 
-# --- فیلتر کلمات رکیک ---
 BAD_WORDS = ["فحش", "مادر", "کوس", "کیر", "جنده", "خارکسه", "حرومزاده", "بی ناموس", "سگ", "حرومی"]
 
 # --- کیبوردها ---
@@ -69,6 +68,13 @@ def get_join_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📢 عضویت در کانال", url="https://t.me/Magic_playlist")],
         [InlineKeyboardButton(text="✅ عضو شدم", callback_data="check_join")]
+    ])
+
+def get_admin_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📢 پیام همگانی", callback_data="admin_broadcast_help")],
+        [InlineKeyboardButton(text="📊 آمار ربات", callback_data="admin_stats")],
+        [InlineKeyboardButton(text="💰 راهنمای شارژ", callback_data="admin_charge_help")],
     ])
 
 # --- توابع کمکی ---
@@ -147,33 +153,29 @@ async def background_tasks():
                 except: pass
         await asyncio.sleep(3600)
 
-# --- بخش ادمین (مخفی) ---
+# --- بخش ادمین (مخفی و امن) ---
 @dp.message(Command("admin"))
 async def cmd_admin(message: types.Message):
-    if message.from_user.id not in ADMINS: return
-    text = (
-        "👑 **پنل مدیریت (مخفی)**\n\n"
-        "📢 **پیام همگانی:**\n`/send [متن یا لینک پست]`\n\n"
-        "📊 **مشاهده آمار ربات:**\n`/stats`\n\n"
-        "💰 **شارژ پوینت (با آیدی):**\n`شارژ پوینت 123456789 9999`\n"
-        "💸 **کسر پوینت (با آیدی):**\n`کسر پوینت 123456789 500`\n\n"
-        "🔄 **شارژ/کسر با ریپلای:**\n"
-        "روی پیام کاربر ریپلای کن و بنویس:\n"
-        "`+ شارژ پوینت 9999`\n"
-        "`- کسر پوینت 500`\n"
-    )
-    await message.reply(text, parse_mode="Markdown")
+    if message.from_user.id not in ADMINS: return # سکوت مطلق برای بقیه
+    await message.reply("👑 **پنل مدیریت مخفی**\nاز دکمه‌های زیر استفاده کنید:", reply_markup=get_admin_keyboard())
 
-@dp.message(Command("stats"))
-async def cmd_stats(message: types.Message):
-    if message.from_user.id not in ADMINS: return
+@dp.callback_query(F.data == "admin_broadcast_help")
+async def admin_broadcast_help(cb: types.CallbackQuery):
+    if cb.from_user.id not in ADMINS: return
+    await cb.message.edit_text("📢 **ارسال پیام همگانی:**\nبرای ارسال متن: `/send متن شما`\nبرای فوروارد پست: روی پست ریپلای کن و بنویس `/send`", parse_mode="Markdown")
+
+@dp.callback_query(F.data == "admin_charge_help")
+async def admin_charge_help(cb: types.CallbackQuery):
+    if cb.from_user.id not in ADMINS: return
+    await cb.message.edit_text("💰 **راهنمای شارژ:**\nبا آیدی: `شارژ پوینت 123456789 9999`\nبا ریپلای: `+ شارژ پوینت 9999`", parse_mode="Markdown")
+
+@dp.callback_query(F.data == "admin_stats")
+async def admin_stats(cb: types.CallbackQuery):
+    if cb.from_user.id not in ADMINS: return
     total_users = await users_collection.count_documents({})
     blocked_users = await users_collection.count_documents({"is_blocked": True})
-    
-    # محاسبه مجموع پوینت‌ها و گربه‌ها با Aggregation
     pipeline = [{"$group": {"_id": None, "total_points": {"$sum": "$luna_points"}, "total_cats": {"$sum": "$cats"}}}]
     stats = await users_collection.aggregate(pipeline).to_list(1)
-    
     total_points = stats[0].get("total_points", 0) if stats else 0
     total_cats = stats[0].get("total_cats", 0) if stats else 0
     
@@ -184,40 +186,32 @@ async def cmd_stats(message: types.Message):
         f"💰 مجموع پوینت‌ها: **{total_points:,}**\n"
         f"🐱 مجموع گربه‌ها: **{total_cats:,}**\n"
     )
-    await message.reply(text, parse_mode="Markdown")
+    await cb.message.edit_text(text, parse_mode="Markdown", reply_markup=get_admin_keyboard())
 
 @dp.message(Command("send"))
 async def cmd_send(message: types.Message):
     if message.from_user.id not in ADMINS: return
     
-    # تشخیص لینک یا متن
     content = message.text.replace("/send", "").strip()
-    if not content: return await message.reply("❌ لطفاً متن یا لینک پست رو وارد کن.")
-    
     all_users = await users_collection.find({"is_blocked": False}).to_list(None)
     success, failed = 0, 0
-    
     msg = await message.reply(f"⏳ در حال ارسال به {len(all_users)} کاربر...")
     
     for u in all_users:
         try:
-            if "t.me/" in content:
-                # اگه لینک پست بود، فوروارد میکنه
-                await bot.forward_message(chat_id=u["user_id"], from_chat_id=message.chat.id, message_id=message.reply_to_message.message_id if message.reply_to_message else 0)
-            else:
-                # اگه متن بود، میفرسته
+            if message.reply_to_message:
+                await bot.forward_message(chat_id=u["user_id"], from_chat_id=message.chat.id, message_id=message.reply_to_message.message_id)
+            elif content:
                 await bot.send_message(chat_id=u["user_id"], text=content)
             success += 1
-            await asyncio.sleep(0.05) # جلوگیری از بلاک شدن توسط تلگرام
-        except:
-            failed += 1
-            
+            await asyncio.sleep(0.05)
+        except: failed += 1
     await msg.edit_text(f"✅ **ارسال تمام شد!**\nموفق: {success}\nناموفق: {failed}")
 
-# --- شارژ و کسر پوینت (با آیدی و ریپلای) ---
+# --- شارژ و کسر پوینت (فقط ادمین) ---
 @dp.message(F.text.lower().startswith("شارژ پوینت ") | F.text.lower().startswith("+ شارژ پوینت "))
 async def admin_add_points(message: types.Message):
-    if message.from_user.id not in ADMINS: return
+    if message.from_user.id not in ADMINS: return # بقیه نمی‌تونن
     try:
         if message.reply_to_message:
             target_uid = message.reply_to_message.from_user.id
@@ -230,7 +224,7 @@ async def admin_add_points(message: types.Message):
         await users_collection.update_one({"user_id": target_uid}, {"$inc": {"luna_points": amount}})
         await message.reply(f"✅ {amount} لونا پوینت به کاربر {target_uid} اضافه شد.")
     except:
-        await message.reply("❌ فرمت اشتباه است.\nمثال: `شارژ پوینت 123456789 9999` یا با ریپلای: `+ شارژ پوینت 9999`")
+        await message.reply("❌ فرمت اشتباه است.")
 
 @dp.message(F.text.lower().startswith("کسر پوینت ") | F.text.lower().startswith("- کسر پوینت "))
 async def admin_remove_points(message: types.Message):
@@ -247,7 +241,7 @@ async def admin_remove_points(message: types.Message):
         await users_collection.update_one({"user_id": target_uid}, {"$inc": {"luna_points": -amount}})
         await message.reply(f"✅ {amount} لونا پوینت از کاربر {target_uid} کسر شد.")
     except:
-        await message.reply("❌ فرمت اشتباه است.\nمثال: `کسر پوینت 123456789 500` یا با ریپلای: `- کسر پوینت 500`")
+        await message.reply("❌ فرمت اشتباه است.")
 
 # --- شروع و بقیه بخش‌ها ---
 @dp.message(Command("start"))
@@ -275,7 +269,7 @@ async def process_name(message: types.Message, state: FSMContext):
     if message.chat.type == ChatType.PRIVATE or message.text.startswith('/'): return
     user_name = message.text.strip()
     if any(bad in user_name.lower() for bad in BAD_WORDS):
-        return await message.reply("❌ این اسم مناسب نیست! لطفاً یه اسم دیگه بفرست.")
+        return await message.reply("❌ این اسم مناسب نیست!")
     if await users_collection.find_one({"user_id": message.from_user.id}):
         await state.clear(); return await message.reply("ثبت‌نام کردی!")
     await users_collection.insert_one({
@@ -290,8 +284,8 @@ async def process_name(message: types.Message, state: FSMContext):
     await message.reply(f"وقتی گفت بگو یعنی الان اسمم **{user_name}** شده؟؟؟ چه باحاله🤗", reply_markup=get_main_keyboard())
     await state.clear()
 
-# --- بقیه کدها (راهنما، پنل، منوها، پاسخ لونا، دستورات متنی) دقیقاً مثل قبل ---
-# (برای جلوگیری از طولانی شدن، از تکرار دوباره‌ی این بخش‌ها صرف نظر کردم. کدهای قبلی رو کپی کن و این بخش ادمین رو بهش اضافه کن.)
+# --- بقیه بخش‌ها (منوها، لونا، شهر، کارخانه و...) دقیقاً مثل قبل ---
+# (کدهای قبلی که در پیام‌های قبل فرستادم رو اینجا قرار بده، این بخش تغییر نکرده)
 
 async def main():
     logging.basicConfig(level=logging.INFO)
