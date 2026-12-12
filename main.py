@@ -167,8 +167,8 @@ async def cmd_help(message: types.Message): await message.reply(HELP_TEXT, parse
 async def cmd_rahnama_panel(message: types.Message): 
     await message.reply(HELP_TEXT, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
-# --- مدیریت دکمه‌ها ---
-@dp.callback_query(F.data.startswith("menu_") | F.data.startswith("ex_") | F.data == "ignore")
+# --- مدیریت دکمه‌های شیشه‌ای ---
+@dp.callback_query()
 async def menu_callbacks(callback: types.CallbackQuery):
     action = callback.data
     user_id = callback.from_user.id
@@ -200,7 +200,6 @@ async def menu_callbacks(callback: types.CallbackQuery):
         ])
         await callback.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
 
-    # --- بخش شکار موش ---
     elif action == "menu_mouse":
         current_time = time.time()
         last_mouse = user.get("last_mouse_time", 0)
@@ -211,7 +210,6 @@ async def menu_callbacks(callback: types.CallbackQuery):
             seconds = remaining % 60
             return await callback.answer(f"موش‌ها خسته شدن! {minutes} دقیقه و {seconds} ثانیه دیگه بیا 🐭😴", show_alert=True)
 
-        # انتخاب ۲ سوراخ تصادفی برای موش
         mouse_holes = random.sample([1, 2, 3, 4, 5, 6], 2)
         await users_collection.update_one({"user_id": user_id}, {"$set": {"mouse_correct": mouse_holes, "last_mouse_time": current_time}})
 
@@ -229,7 +227,6 @@ async def menu_callbacks(callback: types.CallbackQuery):
         if not correct_holes:
             return await callback.answer("این بازی تموم شده! دوباره شروع کن.", show_alert=True)
             
-        # پاک کردن وضعیت بازی
         await users_collection.update_one({"user_id": user_id}, {"$set": {"mouse_correct": []}})
         
         if hole in correct_holes:
@@ -301,8 +298,9 @@ async def menu_callbacks(callback: types.CallbackQuery):
         await callback.message.edit_text(panel_text, parse_mode="Markdown", reply_markup=get_back_keyboard())
 
 # --- خرید از سوپرمارکت ---
-@dp.callback_query(F.data.startswith("shop_"))
+@dp.callback_query()
 async def shop_callbacks(callback: types.CallbackQuery):
+    if not callback.data.startswith("shop_"): return
     user_id = callback.from_user.id
     item = callback.data.split("_")[1]
     user = await users_collection.find_one({"user_id": user_id})
@@ -311,13 +309,14 @@ async def shop_callbacks(callback: types.CallbackQuery):
     if user.get("luna_points", 0) >= prices[item]:
         await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -prices[item], f"inventory.{item}": 1}})
         await callback.answer(f"✅ {item} خریداری شد!", show_alert=True)
-        await menu_callbacks(callback) # ویرایش صفحه
+        await menu_callbacks(callback)
     else:
         await callback.answer("❌ پوینت کافی نداری!", show_alert=True)
 
 # --- دکمه‌های خرید ---
-@dp.callback_query(F.data == "farm_buy_cat")
+@dp.callback_query()
 async def farm_buy_cat(callback: types.CallbackQuery):
+    if callback.data != "farm_buy_cat": return
     user = await users_collection.find_one({"user_id": callback.from_user.id})
     if user.get("luna_points", 0) >= 100:
         await users_collection.update_one({"user_id": callback.from_user.id}, {"$inc": {"luna_points": -100, "cats": 1}})
@@ -325,8 +324,9 @@ async def farm_buy_cat(callback: types.CallbackQuery):
         await menu_callbacks(callback)
     else: await callback.answer("❌ پوینت کافی نداری!", show_alert=True)
 
-@dp.callback_query(F.data == "miner_buy")
+@dp.callback_query()
 async def miner_buy(callback: types.CallbackQuery):
+    if callback.data != "miner_buy": return
     user = await users_collection.find_one({"user_id": callback.from_user.id})
     if user.get("luna_points", 0) >= 100:
         await users_collection.update_one({"user_id": callback.from_user.id}, {"$inc": {"luna_points": -100, "miner_level": 1}})
