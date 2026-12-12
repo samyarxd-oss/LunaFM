@@ -49,9 +49,14 @@ async def is_member(user_id):
         return member.status in ["member", "administrator", "creator"]
     except: return False
 
+# --- نمودار XP (جدید) ---
 def get_xp_bar(xp):
-    filled = min(4, (xp % 10) // 2)
-    return "●" * filled + "○" * (4 - filled)
+    current_xp_in_level = xp % 10
+    filled_circles = min(4, int(current_xp_in_level / 2.5))
+    blocks = []
+    for i in range(4):
+        blocks.append("●○○○" if i < filled_circles else "○○○○")
+    return " | ".join(blocks)
 
 def get_mention_html(name, user_id):
     safe_name = name if name else "کاربر"
@@ -120,18 +125,21 @@ async def update_market_price():
 async def background_tasks():
     while True:
         current_time = time.time()
-        for user in await users_collection.find({"male_cats": {"$gte": 1}, "female_cats": {"$gte": 1}}).to_list(None):
+        # تولیدمثل گربه‌ها (نیاز به شیر)
+        for user in await users_collection.find({"male_cats": {"$gte": 1}, "female_cats": {"$gte": 1}, "inventory.milk": {"$gt": 0}}).to_list(None):
             if current_time - user.get("last_cat_birth", 0) >= 86400:
                 kittens = random.randint(1, 3)
-                await users_collection.update_one({"user_id": user["user_id"]}, {"$set": {"last_cat_birth": current_time}, "$inc": {"kittens": kittens}})
-                try: await bot.send_message(user["user_id"], f"🐱 **خبر خوش!**\nگربه‌هات {kittens} تا بچه گربه به دنیا آوردن!")
+                await users_collection.update_one({"user_id": user["user_id"]}, {"$set": {"last_cat_birth": current_time}, "$inc": {"kittens": kittens, "inventory.milk": -1}})
+                try: await bot.send_message(user["user_id"], f"🐱 **خبر خوش!**\nگربه‌هات {kittens} تا بچه گربه به دنیا آوردن! (۱ شیر مصرف شد)")
                 except: pass
+        # بیماری گربه
         for user in await users_collection.find({"kittens": {"$gt": 0}, "sick_kitten": False}).to_list(None):
             if random.random() < 0.05:
                 await users_collection.update_one({"user_id": user["user_id"]}, {"$set": {"sick_kitten": True}})
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="پرداخت ۱۰ سکه D:", callback_data=f"heal_kitten_{user['user_id']}")],[InlineKeyboardButton(text="بزار بمیره:)", callback_data=f"kill_kitten_{user['user_id']}")]])
                 try: await bot.send_message(user["user_id"], "🦠 **بچه گربه‌ت مریض شده!**\nهزینه دوای اون ۱۰ لونا پوینت هست.", reply_markup=kb)
                 except: pass
+        # شهر
         for user in await users_collection.find({"city_population": {"$gt": 0}}).to_list(None):
             if current_time - user.get("last_city_rent", 0) >= 86400:
                 pop, houses = user.get("city_population", 0), user.get("city_houses", 0)
@@ -150,6 +158,7 @@ async def background_tasks():
                         await users_collection.update_one({"user_id": user["user_id"]}, {"$set": {"city_population": 0, "last_city_rent": current_time}})
                         try: await bot.send_message(user["user_id"], "💸 **ورشکستگی!**\nپوینت کافی نداشتی و فمبوی‌ها رفتن!")
                         except: pass
+        # کارخانه
         for user in await users_collection.find({"factory_level": {"$gte": 1}}).to_list(None):
             fl = user.get("factory_level", 1)
             produce_time = (15 - (fl - 1)) * 60
@@ -267,11 +276,11 @@ async def process_name(message: types.Message, state: FSMContext):
     await users_collection.insert_one({
         "user_id": message.from_user.id, "name": user_name, "luna_points": 0, "luna_xp": 0, "luna_level": 1, 
         "luna_age": 2, "luna_hunger": 100, "last_luna_call": 0, "last_hunger_update": time.time(),
-        "inventory": {"milk": 0, "strawberry": 0, "cake": 0, "patch_patch": 0}, "collection": [],
+        "inventory": {"milk": 0, "strawberry": 0, "cake": 0, "patch_patch": 0}, "collection": [], "friends": [],
         "cats": 0, "male_cats": 0, "female_cats": 0, "last_cat_birth": 0, "kittens": 0, "sick_kitten": False, 
         "miner_level": 0, "last_miner_collect": 0, "luna_coin": 0, "is_blocked": False, "last_mouse_time": 0, "mouse_correct": [], 
         "achievements": [], "city_population": 0, "city_houses": 0, "last_city_rent": time.time(), 
-        "city_10_bonus": False, "factory_level": 0, "last_factory_produce": 0
+        "city_10_bonus": False, "factory_level": 0, "last_factory_produce": 0, "last_cat_pet": 0
     })
     await message.reply(f"وقتی گفت بگو یعنی الان اسمم **{user_name}** شده؟؟؟ چه باحاله🤗", reply_markup=get_main_keyboard())
     await state.clear()
@@ -283,11 +292,8 @@ HELP_TEXT = (
     "`لونا` / `لونا پوینت`: گرفتن پوینت\n"
     "`پنل` / `مای لونا`: دیدن وضعیت\n"
     "`لونا فایت [عدد]`: شروع شرط‌بندی\n"
+    "`دوست شو`: دوست شدن (با ریپلای)\n"
     "`هدیه تدی/گیفت/ستاره`: هدیه دادن (با ریپلای)\n\n"
-    "**🎀 آموزش دوست شدن (لونا فرند):**\n"
-    "برای دوست شدن با بقیه، کافیه روی پیامشون توی گروه ریپلای کنی و بنویسی:\n"
-    "`هدیه تدی` (یا گیفت، ستاره)\n"
-    "وقتی این کار رو بکنی، اون شخص توی لیست دوستات قرار می‌گیره!\n\n"
     "**بخش‌های منو:**\n"
     "مای لونا😖\n🐱 مزرعه گربه‌ها\n⛏️ ماینر\n💎 لونا ارز\n🛒 سوپرمارکت\n🍪 کارخونه فمبویا\n🎀 لونا فرند\n🏙️ شهر فمبوی‌ها\n🐭 شکار موش\n🏆 لیدربرد"
 )
@@ -306,7 +312,19 @@ async def cmd_panel(message: types.Message):
         await users_collection.update_one({"user_id": message.from_user.id}, {"$inc": {"luna_points": 1000}, "$set": {"city_10_bonus": True}})
         await message.reply("🎉 **شهر فمبوی‌ها برات باز شد✅️**\nلونا به ۱۰ سالگی رسید و ۱۰۰۰ لونا پوینت هدیه گرفت!")
     xp_bar = get_xp_bar(user['luna_xp'])
-    panel_text = f"👤 **پنل شما**\n📛 اسم لونا: **{user['name']}**\n📈 لول: **{user['luna_level']}** {xp_bar}\n🎂 سن لونا: {user['luna_age']} سال\n💰 پوینت: **{user['luna_points']}**\n🪙 ارز: **{user.get('luna_coin', 0)}**\n🍼 گشنگی: **{user['luna_hunger']}٪**\n🏙️ جمعیت: {user.get('city_population', 0)} | خونه: {user.get('city_houses', 0)}\n🍪 پچ‌پچ: {user.get('inventory', {}).get('patch_patch', 0)} | کارخانه: لول {user.get('factory_level', 0)}\n🐱 گربه نر: {user.get('male_cats', 0)} | ماده: {user.get('female_cats', 0)} | بچه: {user.get('kittens', 0)}"
+    total_cats = user.get('male_cats', 0) + user.get('female_cats', 0) + user.get('kittens', 0)
+    panel_text = (
+        f"👤 **پنل شما**\n"
+        f"📛 اسم لونا: **{user['name']}**\n"
+        f"👈👉 **سطح : {user['luna_level']}**  XP: {xp_bar}\n"
+        f"🎂 سن لونا: {user['luna_age']} سال\n"
+        f"💰 پوینت: **{user['luna_points']}**\n"
+        f"🪙 ارز: **{user.get('luna_coin', 0)}**\n"
+        f"🍼 گشنگی: **{user['luna_hunger']}٪**\n"
+        f"🏙️ جمعیت: {user.get('city_population', 0)} | خونه: {user.get('city_houses', 0)}\n"
+        f"🍪 پچ‌پچ: {user.get('inventory', {}).get('patch_patch', 0)} | کارخانه: لول {user.get('factory_level', 0)}\n"
+        f"🐱 تعداد کل گربه‌ها: {total_cats} عدد"
+    )
     await message.reply(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
 # ==========================================
@@ -316,7 +334,6 @@ async def cmd_panel(message: types.Message):
 @dp.callback_query(F.data == "menu_main")
 async def menu_main(cb: types.CallbackQuery): await cb.message.edit_text("منوی اصلی:", reply_markup=get_main_keyboard())
 
-# --- مای لونا ---
 @dp.callback_query(F.data == "menu_my_luna")
 async def menu_my_luna(cb: types.CallbackQuery):
     user_id = cb.from_user.id
@@ -325,7 +342,16 @@ async def menu_my_luna(cb: types.CallbackQuery):
     await process_user_stats(user_id)
     user = await users_collection.find_one({"user_id": user_id})
     xp_bar = get_xp_bar(user['luna_xp'])
-    text = f"😖 **مای لونا**\n\n📛 **اسم لونا:** {user.get('name')}\n🎂 **سن:** {user.get('luna_age')} سال\n📈 **لول:** {user.get('luna_level')} {xp_bar}\n💰 **لونا پوینت:** {user.get('luna_points')}\n🍼 **گشنگی:** {user.get('luna_hunger')}٪\n"
+    total_cats = user.get('male_cats', 0) + user.get('female_cats', 0) + user.get('kittens', 0)
+    text = (
+        f"😖 **مای لونا**\n\n"
+        f"📛 **اسم لونا:** {user.get('name')}\n"
+        f"👈👉 **سطح : {user.get('luna_level')}**  XP: {xp_bar}\n"
+        f"🎂 **سن:** {user.get('luna_age')} سال\n"
+        f"💰 **لونا پوینت:** {user.get('luna_points')}\n"
+        f"🍼 **گشنگی:** {user.get('luna_hunger')}٪\n"
+        f"🐱 **تعداد کل گربه‌ها:** {total_cats} عدد\n"
+    )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="یخچال 🧊", callback_data=f"my_luna_fridge_{user_id}"), InlineKeyboardButton(text="غذا دادن به لونا 🍽️", callback_data=f"my_luna_feed_{user_id}")],
         [InlineKeyboardButton(text="هدیه غذا به دوستات 🎁", callback_data=f"my_luna_gift_food_{user_id}"), InlineKeyboardButton(text="تغییر اسم (۵۰ پوینت) 📝", callback_data=f"my_luna_change_name_{user_id}")],
@@ -394,24 +420,79 @@ async def process_feeding(cb: types.CallbackQuery):
         await cb.message.edit_text(f"😋 لونا {food_info[food_type]['emoji']} {food_info[food_type]['name']} رو خورد!\n🍼 گشنگی‌اش به {new_hunger}٪ رسید.", reply_markup=get_back_keyboard(f"menu_my_luna"))
     else: await cb.answer("❌ این غذا رو نداری!", show_alert=True)
 
-# --- لونا فرند (امن) ---
+# --- لونا فرند (کامل) ---
 @dp.callback_query(F.data == "menu_luna_friend")
 async def menu_luna_friend(cb: types.CallbackQuery):
-    user = await users_collection.find_one({"user_id": cb.from_user.id}); friends_count = len(user.get("collection", []))
-    text = f"🎀 **لونا فرند**\n\nتعداد دوستام: **{friends_count}** #\n\nبا دوستات هدیه رد و بدل کن و کلکسیونت رو کامل کن!"
-    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="کلکسیون من✨️", callback_data="friend_collection"), InlineKeyboardButton(text="راهنمای لونا فرند🎈", callback_data="friend_help")],[InlineKeyboardButton(text="خرید هدیه🎀", callback_data="friend_shop")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]])
+    user = await users_collection.find_one({"user_id": cb.from_user.id}); friends_count = len(user.get("friends", []))
+    text = f"🎀 **لونا فرند**\n\nتعداد دوستام: **{friends_count}** نفر\n\nبا دوستات هدیه رد و بدل کن و کلکسیونت رو کامل کن!"
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="👥 لیست دوستان", callback_data="friend_list"), InlineKeyboardButton(text="✨ کلکسیون من", callback_data="friend_collection")],
+        [InlineKeyboardButton(text="🎁 راهنمای لونا فرند", callback_data="friend_help")],
+        [InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]
+    ])
     await cb.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
 
 @dp.callback_query(F.data == "friend_help")
 async def friend_help(cb: types.CallbackQuery):
-    text = "🎈 **راهنمای لونا فرند**\n\nبرای هدیه دادن، روی پیام دوستت ریپلای کن و بنویس:\n`هدیه تدی`\n`هدیه گیفت`\n`هدیه ستاره`\n\nهدیه‌های کلکسیونی تو بخش «کلکسیون من» ذخیره میشن."
+    text = (
+        "🎈 **راهنمای لونا فرند**\n\n"
+        "**چطور دوست بشم؟**\n"
+        "کافیه روی پیام کسی که می‌خوای باهاش دوست بشی توی گروه ریپلای کنی و بنویسی:\n"
+        "`دوست شو`\n\n"
+        "**چطور هدیه بدم؟**\n"
+        "بعد از دوست شدن، برو توی «مای لونا» -> «هدیه غذا به دوستات» و روی اسم دوستت بزن تا براش غذا بفرستی.\n\n"
+        "**هدیه‌های کلکسیونی:**\n"
+        "برای خرید هدیه (تدی، گیفت، ستاره)، توی گروه روی پیام دوستت ریپلای کن و بنویس:\n"
+        "`هدیه تدی`\n`هدیه گیفت`\n`هدیه ستاره`"
+    )
     await cb.message.edit_text(text, reply_markup=get_back_keyboard("menu_luna_friend"), parse_mode="Markdown")
 
-@dp.callback_query(F.data == "friend_shop")
-async def friend_shop(cb: types.CallbackQuery):
-    text = "🎀 **فروشگاه هدیه**\n\nبرای خرید هدیه، روی پیام کاربری که می‌خوای بهش هدیه بدی ریپلای کن و بنویس:\n`هدیه تدی`\n`هدیه گیفت`\n`هدیه ستاره`"
+@dp.callback_query(F.data == "friend_list")
+async def friend_list(cb: types.CallbackQuery):
+    user = await users_collection.find_one({"user_id": cb.from_user.id}); friends = user.get("friends", [])
+    if not friends:
+        text = "👥 **لیست دوستان**\n\nشما هنوز هیچ دوستی ندارید!\nبرای دوست شدن، روی پیام طرف توی گروه ریپلای کن و بنویس `دوست شو`"
+    else:
+        text = "👥 **لیست دوستان**\n\n"
+        for idx, f in enumerate(friends[-10:]): text += f"{idx+1}. {f['name']}\n"
+        if len(friends) > 10: text += f"+{len(friends) - 10} نفر دیگر"
     await cb.message.edit_text(text, reply_markup=get_back_keyboard("menu_luna_friend"), parse_mode="Markdown")
 
+@dp.message(F.text.lower() == "دوست شو")
+async def become_friends(message: types.Message):
+    if message.chat.type == ChatType.PRIVATE: return await message.reply("❌ دوست شدن فقط توی گروه‌ها انجام میشه!")
+    if not message.reply_to_message: return await message.reply("❌ روی پیام کسی که می‌خوای باهاش دوست بشی ریپلای کن.")
+    sender_uid = message.from_user.id; target_uid = message.reply_to_message.from_user.id
+    if sender_uid == target_uid: return await message.reply("❌ نمی‌تونی با خودت دوست بشی!")
+    sender = await users_collection.find_one({"user_id": sender_uid}); target = await users_collection.find_one({"user_id": target_uid})
+    if not sender or not target: return await message.reply("❌ هر دو کاربر باید توی ربات ثبت‌نام کرده باشن.")
+    sender_friends = sender.get("friends", [])
+    if any(f["user_id"] == target_uid for f in sender_friends): return await message.reply("❌ شما قبلاً با این شخص دوست شدید!")
+    await users_collection.update_one({"user_id": sender_uid}, {"$push": {"friends": {"user_id": target_uid, "name": target.get("name")}}})
+    await users_collection.update_one({"user_id": target_uid}, {"$push": {"friends": {"user_id": sender_uid, "name": sender.get("name")}}})
+    sender_mention = get_mention_html(sender.get("name"), sender_uid); target_mention = get_mention_html(target.get("name"), target_uid)
+    await message.reply(f"🎀 **دوستی جدید!**\n{sender_mention} و {target_mention} حالا با هم دوست شدن! .✦ ݁˖", parse_mode="HTML")
+
+@dp.callback_query(F.data == "friend_collection")
+async def friend_collection(cb: types.CallbackQuery):
+    user = await users_collection.find_one({"user_id": cb.from_user.id}); collection = user.get("collection", [])
+    if not collection: text = "✨️ **کلکسیون من**\n\nهنوز هیچ هدیه‌ای نگرفتی!"
+    else:
+        text = "✨️ **کلکسیون من**\n\n"
+        for idx, item in enumerate(collection[-3:]): text += f"{idx+1}. از {item['sender_name']} یه {item['name']} گرفتی ݁ ˖Ი𐑼ֶָ֢\n"
+        if len(collection) > 3: text += f"+{len(collection) - 3} نفر دیگر\n"
+    await cb.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="آمار هدایا", callback_data="friend_stats")],[InlineKeyboardButton(text="بازگشت🔚", callback_data="menu_luna_friend")]]), parse_mode="Markdown")
+
+@dp.callback_query(F.data == "friend_stats")
+async def friend_stats(cb: types.CallbackQuery):
+    user = await users_collection.find_one({"user_id": cb.from_user.id}); collection = user.get("collection", [])
+    gift_counts = {"🧸": 0, "🎁": 0, "⭐️": 0}
+    for item in collection:
+        if item["name"] in gift_counts: gift_counts[item["name"]] += 1
+    text = f"تعداد هدایای شما:\n\n🧸: {gift_counts['🧸']}\n🎁: {gift_counts['🎁']}\n⭐️: {gift_counts['⭐️']}"
+    await cb.message.edit_text(text, reply_markup=get_back_keyboard("friend_collection"), parse_mode="Markdown")
+
+# --- هدیه دادن کلکسیونی ---
 @dp.message(F.text.lower().startswith("هدیه "))
 async def send_gift(message: types.Message):
     if message.chat.type == ChatType.PRIVATE: return await message.reply("❌ هدیه دادن فقط توی گروه‌ها انجام میشه!")
@@ -434,31 +515,24 @@ async def send_gift(message: types.Message):
         await message.reply(f"🎁 **هدیه ارسال شد!**\n{sender_mention} یک {gift_emojis[gift_name]} برای {target_mention} فرستاد! .✦ ݁˖", parse_mode="HTML")
     except Exception as e: await message.reply("❌ فرمت اشتباه. مثال: `هدیه تدی` (به همراه ریپلای)")
 
-@dp.callback_query(F.data == "friend_collection")
-async def friend_collection(cb: types.CallbackQuery):
-    user = await users_collection.find_one({"user_id": cb.from_user.id}); collection = user.get("collection", [])
-    if not collection: text = "✨️ **کلکسیون من**\n\nهنوز هیچ هدیه‌ای نگرفتی!"
-    else:
-        text = "✨️ **کلکسیون من**\n\n"
-        for idx, item in enumerate(collection[-3:]): text += f"{idx+1}. از {item['sender_name']} یه {item['name']} گرفتی ݁ ˖Ი𐑼ֶָ֢\n"
-        if len(collection) > 3: text += f"+{len(collection) - 3} نفر دیگر\n"
-    await cb.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="آمار هدایا", callback_data="friend_stats")],[InlineKeyboardButton(text="بازگشت🔚", callback_data="menu_luna_friend")]]), parse_mode="Markdown")
-
-@dp.callback_query(F.data == "friend_stats")
-async def friend_stats(cb: types.CallbackQuery):
-    user = await users_collection.find_one({"user_id": cb.from_user.id}); collection = user.get("collection", [])
-    gift_counts = {"🧸": 0, "🎁": 0, "⭐️": 0}
-    for item in collection:
-        if item["name"] in gift_counts: gift_counts[item["name"]] += 1
-    text = f"تعداد هدایای شما:\n\n🧸: {gift_counts['🧸']}\n🎁: {gift_counts['🎁']}\n⭐️: {gift_counts['⭐️']}"
-    await cb.message.edit_text(text, reply_markup=get_back_keyboard("friend_collection"), parse_mode="Markdown")
-
 # --- مزرعه گربه‌ها ---
 @dp.callback_query(F.data == "menu_farm")
 async def menu_farm(cb: types.CallbackQuery):
     user = await users_collection.find_one({"user_id": cb.from_user.id})
-    text = f"🐱 **مزرعه**\nنر: {user.get('male_cats', 0)} | ماده: {user.get('female_cats', 0)}\nشیر: {user.get('inventory', {}).get('milk', 0)}\nبچه: {user.get('kittens', 0)}"
-    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🐈 خرید نر (۱۵)", callback_data="farm_buy_male"), InlineKeyboardButton(text="🐈 خرید ماده (۱۵)", callback_data="farm_buy_female")],[InlineKeyboardButton(text="🥛 خرید شیر", callback_data="shop_milk")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]])
+    text = (
+        f"🐱 **مزرعه گربه‌ها**\n\n"
+        f"👦 گربه‌های پسر: **{user.get('male_cats', 0)}**\n"
+        f"👧 گربه‌های دختر: **{user.get('female_cats', 0)}**\n"
+        f"🍼 بچه گربه‌ها: **{user.get('kittens', 0)}**\n"
+        f"🥛 شیر موجود در یخچال: **{user.get('inventory', {}).get('milk', 0)}**\n\n"
+        f"💡 **نکته:** گربه‌ها برای بچه‌دار شدن باید شیر کافی داشته باشن!\n"
+        f"🎮 می‌تونی گربه‌هات رو نوازش کنی و جایزه بگیری."
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="👦 خرید پسر (۱۵)", callback_data="farm_buy_male"), InlineKeyboardButton(text="👧 خرید دختر (۱۵)", callback_data="farm_buy_female")],
+        [InlineKeyboardButton(text="🥛 خرید شیر (۱)", callback_data="shop_milk"), InlineKeyboardButton(text="🎮 نوازش گربه‌ها", callback_data="farm_pet")],
+        [InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_main")]
+    ])
     await cb.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
 
 @dp.callback_query(F.data == "farm_buy_male")
@@ -466,7 +540,7 @@ async def buy_male(cb: types.CallbackQuery):
     user = await users_collection.find_one({"user_id": cb.from_user.id})
     if user.get("luna_points", 0) >= 15:
         await users_collection.update_one({"user_id": cb.from_user.id}, {"$inc": {"luna_points": -15, "male_cats": 1, "cats": 1}})
-        await cb.answer("✅ گربه نر خریدی!", show_alert=True); await menu_farm(cb)
+        await cb.answer("✅ گربه پسر خریدی!", show_alert=True); await menu_farm(cb)
     else: await cb.answer("❌ پوینت کمه!", show_alert=True)
 
 @dp.callback_query(F.data == "farm_buy_female")
@@ -474,8 +548,19 @@ async def buy_female(cb: types.CallbackQuery):
     user = await users_collection.find_one({"user_id": cb.from_user.id})
     if user.get("luna_points", 0) >= 15:
         await users_collection.update_one({"user_id": cb.from_user.id}, {"$inc": {"luna_points": -15, "female_cats": 1, "cats": 1}})
-        await cb.answer("✅ گربه ماده خریدی!", show_alert=True); await menu_farm(cb)
+        await cb.answer("✅ گربه دختر خریدی!", show_alert=True); await menu_farm(cb)
     else: await cb.answer("❌ پوینت کمه!", show_alert=True)
+
+@dp.callback_query(F.data == "farm_pet")
+async def farm_pet(cb: types.CallbackQuery):
+    user = await users_collection.find_one({"user_id": cb.from_user.id})
+    total_cats = user.get('male_cats', 0) + user.get('female_cats', 0) + user.get('kittens', 0)
+    if total_cats == 0: return await cb.answer("❌ اول باید یه گربه بخری!", show_alert=True)
+    current_time = time.time(); last_pet = user.get("last_cat_pet", 0)
+    if current_time - last_pet < 3600: return await cb.answer(f"❌ گربه‌ها خسته شدن! {int((3600 - (current_time - last_pet)) // 60)} دقیقه صبر کن.", show_alert=True)
+    earned = random.randint(5, 15) * total_cats
+    await users_collection.update_one({"user_id": cb.from_user.id}, {"$inc": {"luna_points": earned}, "$set": {"last_cat_pet": current_time}})
+    await cb.message.edit_text(f"🎮 **نوازش گربه‌ها**\n\nتو گربه‌هات رو نوازش کردی و اونا خیلی خوشحال شدن! 🥰\n✨ بابت این کار **{earned} لونا پوینت** گرفتی!", reply_markup=get_back_keyboard("menu_farm"))
 
 # --- سوپرمارکت ---
 @dp.callback_query(F.data == "menu_shop")
@@ -528,6 +613,29 @@ async def do_sell_patch(cb: types.CallbackQuery):
     amount = sellable * 10; price = 10 + (fl * 5); income = sellable * price
     await users_collection.update_one({"user_id": cb.from_user.id}, {"$inc": {"luna_points": income, "inventory.patch_patch": -amount}})
     await cb.message.edit_text(f"**{income}** عدد سود کردی و به لونا پوینت هات اضافه شد >⩊<.ᐟ😖💶", reply_markup=get_back_keyboard("menu_factory"))
+
+@dp.callback_query(F.data == "factory_upgrade")
+async def factory_upgrade(cb: types.CallbackQuery):
+    user = await users_collection.find_one({"user_id": cb.from_user.id}); fl = user.get("factory_level", 1)
+    if fl >= 10: return await cb.answer("❌ کارخانه به حداکثر لول (۱۰) رسیده!", show_alert=True)
+    cost = fl * 500; next_time = 15 - fl; next_price = 10 + ((fl + 1) * 5)
+    text = (f"|-لول فعلی کارخونه فمبویا 🎀 **{fl}** .✦ ݁˖\n|--لول بعد ارتقاع کارخونت🍪 **{fl+1}**\n|---سرعت بعد ارتفاع💶 : هر ۱۰ پچ‌پچ در **{next_time}** دقیقه\n|---قیمت فروش بعدی💶 : **{next_price}** لونا پوینت\n\n💰 **هزینه ارتقا:** {cost} لونا پوینت")
+    await cb.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ ارتقا بده", callback_data="confirm_factory_upgrade")],[InlineKeyboardButton(text="🔙 بازگشت", callback_data="menu_factory")]]), parse_mode="Markdown")
+
+@dp.callback_query(F.data == "confirm_factory_upgrade")
+async def confirm_factory_upgrade(cb: types.CallbackQuery):
+    user = await users_collection.find_one({"user_id": cb.from_user.id}); fl = user.get("factory_level", 1); cost = fl * 500
+    if user.get("luna_points", 0) >= cost:
+        await users_collection.update_one({"user_id": cb.from_user.id}, {"$inc": {"luna_points": -cost, "factory_level": 1}})
+        await cb.answer("✅ کارخانه ارتقا یافت!", show_alert=True); await menu_factory(cb)
+    else: await cb.answer(f"❌ پوینت کمه! (نیاز: {cost})", show_alert=True)
+
+@dp.callback_query(F.data == "factory_sell_factory")
+async def factory_sell_factory(cb: types.CallbackQuery):
+    user = await users_collection.find_one({"user_id": cb.from_user.id}); fl = user.get("factory_level", 1)
+    refund = (fl * 500) // 2
+    await users_collection.update_one({"user_id": cb.from_user.id}, {"$inc": {"luna_points": refund, "factory_level": -fl}})
+    await cb.answer(f"✅ کارخانه فروخته شد و {refund} پوینت گرفتی.", show_alert=True); await menu_factory(cb)
 
 # --- شهر ---
 @dp.callback_query(F.data == "menu_city")
@@ -691,7 +799,7 @@ async def text_buy_patch(message: types.Message):
         await message.reply("✅ پچ‌پچ خریداری شد!", reply_markup=get_main_keyboard())
     else: await message.reply("❌ پوینت کمه!", reply_markup=get_main_keyboard())
 
-# --- لونا فایت (امن) ---
+# --- لونا فایت ---
 @dp.message(F.text.lower().startswith("لونا فایت "))
 async def start_luna_fight(message: types.Message):
     if message.chat.type == ChatType.PRIVATE: return await message.reply("❌ فایت فقط توی گروه‌ها انجام میشه!")
@@ -740,9 +848,7 @@ async def join_fight(cb: types.CallbackQuery):
 @dp.message(Command("run.py"))
 async def cmd_run_py(message: types.Message):
     now = datetime.now()
-    time_str = now.strftime("%H:%M")
-    date_str = now.strftime("%Y-%m-%d")
-    text = f"Active {time_str} ، {date_str} ✅️\npanel ? send /admin"
+    text = f"Active {now.strftime('%H:%M')} ، {now.strftime('%Y-%m-%d')} ✅️\npanel ? send /admin"
     await message.reply(text)
 
 # --- اجرای ربات ---
