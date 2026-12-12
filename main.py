@@ -64,22 +64,28 @@ def get_main_keyboard():
     ])
     return kb
 
+# --- دکمه‌های شیشه‌ای help ---
+def get_help_keyboard():
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📊 پنل من", callback_data="show_panel")],
+        [InlineKeyboardButton(text="➕ افزودن به گروه خودت", url="https://t.me/LunaFMbot?startgroup=true")]
+    ])
+    return kb
+
 # --- تابع محاسبه و ذخیره XP ---
 async def add_xp_and_check_level(user_id, xp_amount):
     user = await users_collection.find_one({"user_id": user_id})
     if not user:
         return None
     
-    # اضافه کردن XP
     new_xp = user["luna_xp"] + xp_amount
-    new_level = new_xp // 10  # هر ۱۰ XP یک لول
-    new_age = 2 + (new_level // 2) # هر ۲ لول یک سال سن (شروع از ۲ سالگی)
+    new_level = new_xp // 10
+    new_age = 2 + (new_level // 2)
     
-    # بررسی MAX شدن (سن ۹۰)
     is_max = new_age >= 90
     if is_max:
         new_age = 90
-        new_level = 180 # لول ۱۸۰ = سن ۹۰
+        new_level = 180
     
     await users_collection.update_one(
         {"user_id": user_id},
@@ -149,7 +155,6 @@ async def check_join_callback(callback: types.CallbackQuery, state: FSMContext):
 # --- دریافت اسم (ثبت‌نام) ---
 @dp.message(RegisterState.waiting_for_name)
 async def process_name(message: types.Message, state: FSMContext):
-    # اگه کاربر پیام غیر متنی فرستاد، نادیده بگیر
     if not message.text:
         return
         
@@ -226,7 +231,51 @@ async def cmd_help(message: types.Message):
 
 ✨ **حالا برو صدام کن، منتظرتم!** 🌙🐱
     """
-    await message.answer(help_text, parse_mode="Markdown")
+    await message.answer(help_text, parse_mode="Markdown", reply_markup=get_help_keyboard())
+
+# --- دکمه پنل و اینفو ---
+@dp.callback_query(F.data == "show_panel")
+async def show_panel_callback(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    user = await users_collection.find_one({"user_id": user_id})
+    
+    if not user:
+        return await callback.answer("لطفاً اول /start رو بزن.", show_alert=True)
+        
+    panel_text = (
+        f"👤 **پنل کاربری شما**\n"
+        f"📛 اسم لونا: **{user['name']}**\n"
+        f"📈 لول: **{user['luna_level']}** (XP: {user['luna_xp']})\n"
+        f"🎂 سن لونا: **{user['luna_age']} سال**\n"
+        f"💰 لونا پوینت: **{user['luna_points']}**\n"
+        f"🍼 گشنگی: **{user['luna_hunger']}٪**\n\n"
+        f"🐱 تعداد گربه‌ها: 0 (به زودی)\n"
+        f"⛏️ لول ماینر: 0 (به زودی)"
+    )
+    
+    await callback.message.edit_text(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
+
+# --- دستور پنل (متنی) ---
+@dp.message(F.text.lower() == "پنل")
+async def cmd_panel(message: types.Message):
+    user_id = message.from_user.id
+    user = await users_collection.find_one({"user_id": user_id})
+    
+    if not user:
+        return await message.answer("لطفاً اول /start رو بزن.")
+        
+    panel_text = (
+        f"👤 **پنل کاربری شما**\n"
+        f"📛 اسم لونا: **{user['name']}**\n"
+        f"📈 لول: **{user['luna_level']}** (XP: {user['luna_xp']})\n"
+        f"🎂 سن لونا: **{user['luna_age']} سال**\n"
+        f"💰 لونا پوینت: **{user['luna_points']}**\n"
+        f"🍼 گشنگی: **{user['luna_hunger']}٪**\n\n"
+        f"🐱 تعداد گربه‌ها: 0 (به زودی)\n"
+        f"⛏️ لول ماینر: 0 (به زودی)"
+    )
+    
+    await message.answer(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
 # --- صدا زدن لونا (کامل با XP و سیستم ضد اسپم) ---
 @dp.message(F.text.lower().in_(["لونا", "luna"]))
@@ -255,13 +304,10 @@ async def on_luna_called(message: types.Message):
     current_time = time.time()
     last_call = user.get("last_luna_call", 0)
     
-    # اگر ۲ دقیقه نگذشته باشه
     if current_time - last_call < 120:
-        # افزایش شمارنده اسپم
         spam_count = user.get("spam_count", 0) + 1
         await users_collection.update_one({"user_id": user_id}, {"$set": {"spam_count": spam_count}})
         
-        # اگر بیشتر از ۳ بار اسپم کرد، سوال ریاضی بپرس
         if spam_count > 3:
             math_questions = [
                 ("و-وایسا ! 2+2 چند میشه:)؟", "4"),
@@ -278,7 +324,6 @@ async def on_luna_called(message: types.Message):
     # 6. اگر تایمر تموم شده، جایزه بده
     earned_points = random.randint(1, 5)
     
-    # آپدیت دیتابیس (پوینت + ریست تایمر + ریست اسپم)
     await users_collection.update_one(
         {"user_id": user_id},
         {"$set": {
@@ -288,10 +333,8 @@ async def on_luna_called(message: types.Message):
         "$inc": {"luna_points": earned_points}}
     )
     
-    # اضافه کردن XP (هر بار ۲ XP)
     await add_xp_and_check_level(user_id, 2)
     
-    # لیست عکس‌ها و متن‌ها
     luna_gallery = [
         {"photo": "https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", "caption": f"H-Hey Hi ! چطوری🥺\nلونا پوینت میخوای ؟ بفرما **{earned_points} لونا پوینت** :)"},
         {"photo": "https://i.postimg.cc/sXwR55X7/In-Shot-20261212-042157285.jpg", "caption": f"𝖣𝗈ᑲɑ𝗋౿ 𝖫υ𐓣ɑρ𝗈ꪱᜒ𐓣𝗍 ოꪱᜒƙ𝗁ɑɣ:)?? **{earned_points} لونا پوینت** ִ ࣪𖤐.ᐟ"},
@@ -310,10 +353,8 @@ async def handle_math_answer(message: types.Message):
     
     if user and "current_question" in user:
         correct_answer = user["current_question"]
-        # چک کردن جواب توی متن
         if correct_answer in message.text:
             await users_collection.update_one({"user_id": user_id}, {"$unset": {"current_question": ""}})
-            # دادن پوینت و XP
             earned = random.randint(1, 5)
             await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": earned}})
             await add_xp_and_check_level(user_id, 2)
