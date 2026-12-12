@@ -102,6 +102,36 @@ async def add_xp_and_check_level(user_id, xp_amount):
 async def cmd_test(message: types.Message):
     await message.answer("✅ ربات توی گروه زنده‌ست و داره پیام‌ها رو می‌خونه!")
 
+# --- دستور دیباگ (خیلی مهم!) ---
+@dp.message(Command("debug"))
+async def cmd_debug(message: types.Message):
+    user_id = message.from_user.id
+    text = (
+        f"🔍 **وضعیت دیباگ:**\n"
+        f"آیدی شما: `{user_id}`\n"
+        f"چت فعلی: `{message.chat.type}`\n\n"
+    )
+    
+    # چک دیتابیس
+    try:
+        user = await users_collection.find_one({"user_id": user_id})
+        if user:
+            text += "✅ شما توی دیتابیس ثبت‌نام کردی.\n"
+            text += f"اسم ثبت‌شده: `{user.get('name')}`\n"
+            text += f"پوینت: `{user.get('luna_points')}`\n"
+        else:
+            text += "❌ شما توی دیتابیس **ثبت‌نام نکردی**!\n(این یعنی ربات به همین دلیل جواب نمی‌ده)\n"
+    except Exception as e:
+        text += f"❌ خطا در اتصال به دیتابیس: `{e}`\n"
+        
+    # چک عضویت
+    if await is_member(user_id):
+        text += "✅ شما عضو کانال اسپانسر هستید.\n"
+    else:
+        text += "❌ شما عضو کانال اسپانسر **نیستید**!\n"
+        
+    await message.answer(text, parse_mode="Markdown")
+
 # --- دستور /start ---
 @dp.message(Command("start"))
 async def cmd_start(message: types.Message, state: FSMContext):
@@ -160,7 +190,6 @@ async def check_join_callback(callback: types.CallbackQuery, state: FSMContext):
 # --- دریافت اسم (ثبت‌نام) ---
 @dp.message(RegisterState.waiting_for_name, F.text)
 async def process_name(message: types.Message, state: FSMContext):
-    # اگه کاربر بجای اسم، کامند زد، اسمش رو خراب نکن
     if message.text.startswith('/'):
         await message.answer("لطفاً اسمت رو بدون اسلش (/) بفرست! 😅")
         return
@@ -285,7 +314,6 @@ async def luna_response(message: types.Message):
     
     await add_xp_and_check_level(user_id, 2)
     
-    # اینجا متن‌ها رو جدا کردم که اگه عکس ارسال نشد، حداقل متن بره
     luna_gallery = [
         {"photo": "https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", "caption": f"H-Hey Hi ! چطوری🥺\nلونا پوینت میخوای ؟ بفرما **{earned_points} لونا پوینت** :)"},
         {"photo": "https://i.postimg.cc/sXwR55X7/In-Shot-20261212-042157285.jpg", "caption": f"𝖣𝗈ᑲɑ𝗋౿ 𝖫υ𐓣ɑρ𝗈ꪱᜒ𐓣𝗍 ოꪱᜒƙ𝗁ɑɣ:)?? **{earned_points} لونا پوینت** ִ ࣪𖤐.ᐟ"},
@@ -298,7 +326,6 @@ async def luna_response(message: types.Message):
     try:
         await message.answer_photo(photo=chosen["photo"], caption=chosen["caption"], parse_mode="Markdown")
     except Exception as e:
-        # اگه عکس خراب بود، فقط متن رو بفرست
         logging.error(f"Photo send error: {e}")
         await message.answer(chosen["caption"], parse_mode="Markdown")
 
@@ -307,7 +334,7 @@ async def luna_response(message: types.Message):
 async def on_luna_command(message: types.Message):
     await luna_response(message)
 
-# --- ثبت هندلر متن عادی (لونا یا luna) ---
+# --- ثبت هندلر متن عادی ---
 @dp.message(F.text.lower().contains("لونا") | F.text.lower().contains("luna"))
 async def on_luna_called(message: types.Message):
     await luna_response(message)
