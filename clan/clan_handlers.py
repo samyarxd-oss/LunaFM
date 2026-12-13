@@ -57,11 +57,13 @@ async def menu_clan(cb: types.CallbackQuery):
     is_owner = clan["owner_id"] == user_id
     owner_user = await users_collection.find_one({"user_id": clan["owner_id"]})
     text = (f"🏰 **کلن: {clan.get('name', 'بی‌نام')}**\n\n👑 **مالک:** {owner_user.get('name') if owner_user else 'نامشخص'}\n👥 **تعداد اعضا:** {len(clan.get('members', []))}\n📈 **لول کلن:** {clan.get('level', 1)}\n💰 **خزانه:** {clan.get('treasury', 0)} لونا پوینت\n🛡️ **پدافند:** {clan.get('defense', 0)}\n⚔️ **سرباز:** {clan.get('soldiers', 0)}")
+    if is_owner:
+        text += f"\n🔑 **UID کلن شما:** `{clan.get('uid')}`"
     await cb.message.edit_text(text, reply_markup=get_clan_keyboard(is_owner), parse_mode="Markdown")
 
 @router.callback_query(F.data == "clan_help")
 async def clan_help(cb: types.CallbackQuery):
-    text = ("📖 **آموزش کلن**\n\n🏰 **ساخت کلن:** با ۵۰۰ پوینت می‌تونی کلن بسازی و مالکش بشی.\n🔑 **UID کلن:** یه کد ۱۶ رقمی که به دوستات می‌دی تا جوین بشن.\n🚪 **خروج:** هر وقت خواستی می‌تونی از کلن خارج بشی.\n💸 **واریز به خزانه:** اعضا می‌تونن پوینت به خزانه کلن واریز کنن.\n⬆️ **ارتقا:** فقط مالک می‌تونه کلن رو ارتقا بده (تا لول ۱۵).\n🛡️ **پدافند:** هر پدافند ۱۰ سرباز دشمن رو می‌کشه (قیمت: ۲۰ پوینت).\n⚔️ **سرباز:** هر ۱۰ سرباز ۲۰ پوینت (برای حمله).\n🕵️ **جاسوسی:** اطلاعات کلن دشمن رو ببین (۷۰٪ موفقیت).\n🍓 **حمله:** به کلن دشمن حمله کن و غنیمت بگیر.")
+    text = ("📖 **آموزش کلن**\n\n🏰 **ساخت کلن:** با ۵۰۰ پوینت می‌تونی کلن بسازی و مالکش بشی.\n🔑 **UID کلن:** یه کد ۳ تا ۶ رقمی که به دوستات می‌دی تا جوین بشن.\n🚪 **خروج:** هر وقت خواستی می‌تونی از کلن خارج بشی.\n💸 **واریز به خزانه:** اعضا می‌تونن پوینت به خزانه کلن واریز کنن.\n⬆️ **ارتقا:** فقط مالک می‌تونه کلن رو ارتقا بده (تا لول ۱۵).\n🛡️ **پدافند:** هر پدافند ۱۰ سرباز دشمن رو می‌کشه (قیمت: ۲۰ پوینت).\n⚔️ **سرباز:** هر ۱۰ سرباز ۲۰ پوینت (برای حمله).\n🕵️ **جاسوسی:** اطلاعات کلن دشمن رو ببین (۷۰٪ موفقیت).\n🍓 **حمله:** به کلن دشمن حمله کن و غنیمت بگیر.")
     await cb.message.edit_text(text, reply_markup=get_back_keyboard("menu_clan"), parse_mode="Markdown")
 
 @router.callback_query(F.data == "clan_create")
@@ -71,7 +73,10 @@ async def clan_create(cb: types.CallbackQuery):
     if not user: return await cb.answer("اول /start بزن.", show_alert=True)
     if user.get("luna_points", 0) < 500: return await cb.answer("❌ پوینت کافی نداری! (نیاز: ۵۰۰)", show_alert=True)
     if await clans_collection.find_one({"members.user_id": user_id}): return await cb.answer("❌ شما قبلاً عضو یه کلن هستید!", show_alert=True)
-    clan_uid = "".join([str(random.randint(0, 9)) for _ in range(16)])
+    
+    # ✅ UID به ۳ تا ۶ رقم محدود شد
+    clan_uid = str(random.randint(100, 999999))
+    
     await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -500}})
     new_clan = {"uid": clan_uid, "name": f"کلن {user.get('name')}", "owner_id": user_id, "members": [{"user_id": user_id, "name": user.get("name")}], "level": 1, "treasury": 0, "defense": 0, "soldiers": 0, "injured_femboys": 0, "broken_defense": 0, "created_at": time.time()}
     await clans_collection.insert_one(new_clan)
@@ -80,7 +85,7 @@ async def clan_create(cb: types.CallbackQuery):
 @router.message(F.text.lower().startswith("جویین "))
 async def join_clan(message: types.Message):
     try: clan_uid = message.text.split()[1].strip()
-    except: return await message.reply("❌ فرمت اشتباه. مثال: `جویین 1234567890123456`")
+    except: return await message.reply("❌ فرمت اشتباه. مثال: `جویین 1234`")
     user_id = message.from_user.id
     user = await users_collection.find_one({"user_id": user_id})
     if not user: return await message.reply("برای جوین شد تو کلن مد نظرت باید رباتو تو پیوی استارت کنی^^🍓", reply_markup=get_start_keyboard())
@@ -279,31 +284,36 @@ async def clan_attack(cb: types.CallbackQuery):
     target_defense = target_clan.get("defense", 0) * 10
     target_soldiers = target_clan.get("soldiers", 0)
     if attacker_soldiers == 0: return await cb.answer("❌ شما هیچ سربازی ندارید! اول سرباز بخرید.", show_alert=True)
+    
     attacker_loss = min(attacker_soldiers, target_defense)
     remaining_attackers = attacker_soldiers - attacker_loss
     target_loss = min(target_soldiers, remaining_attackers)
     injured_count = random.randint(1, 3)
+    
     if remaining_attackers > 0:
         winner_clan = attacker_clan; loser_clan = target_clan
         loser_treasury = loser_clan.get("treasury", 0)
+        broken_def = random.randint(1, 2) if target_clan.get("defense", 0) > 0 else 0
+        
         await clans_collection.update_one({"uid": winner_clan["uid"]}, {"$inc": {"treasury": loser_treasury, "soldiers": -attacker_loss}})
-        await clans_collection.update_one({"uid": loser_clan["uid"]}, {"$set": {"treasury": 0}, "$inc": {"soldiers": -target_loss, "defense": -max(0, target_defense // 10), "injured_femboys": injured_count, "broken_defense": random.randint(1, 2) if target_clan.get("defense", 0) > 0 else 0}})
+        await clans_collection.update_one({"uid": loser_clan["uid"]}, {"$set": {"treasury": 0}, "$inc": {"soldiers": -target_loss, "defense": -max(0, target_defense // 10), "injured_femboys": injured_count, "broken_defense": broken_def}})
+        
         result_text = (f"کلن **{attacker_clan.get('name')}** به کلن **{target_clan.get('name')}** حمله کرد🥺\n\n|- کلن حمله کننده برنده شد 🎉\n|-- لوزر : **{target_clan.get('name')}**\n|--- کل خزانه به کلن وینر منتقل شد 🎉\n\n💰 غنیمت: **{loser_treasury}** لونا پوینت\n💀 تلفات مهاجم: **{attacker_loss}** سرباز\n💀 تلفات مدافع: **{target_loss}** سرباز\n🏥 مجروحین: **{injured_count}** فمبوی")
     else:
         winner_clan = target_clan; loser_clan = attacker_clan
         loser_treasury = loser_clan.get("treasury", 0)
+        broken_def = random.randint(1, 2) if attacker_clan.get("defense", 0) > 0 else 0
+        
         await clans_collection.update_one({"uid": winner_clan["uid"]}, {"$inc": {"treasury": loser_treasury, "soldiers": -target_loss, "defense": -max(0, target_defense // 10)}})
-        await clans_collection.update_one({"uid": loser_clan["uid"]}, {"$set": {"treasury": 0}, "$inc": {"soldiers": -attacker_loss, "injured_femboys": injured_count, "broken_defense": random.randint(1, 2) if attacker_clan.get("defense", 0) > 0 else 0}})
+        await clans_collection.update_one({"uid": loser_clan["uid"]}, {"$set": {"treasury": 0}, "$inc": {"soldiers": -attacker_loss, "injured_femboys": injured_count, "broken_defense": broken_def}})
+        
         result_text = (f"کلن **{attacker_clan.get('name')}** به کلن **{target_clan.get('name')}** حمله کرد🥺\n\n|- کلن دفاع کننده برنده شد 🎉\n|-- لوزر : **{attacker_clan.get('name')}**\n|--- کل خزانه به کلن وینر منتقل شد 🎉\n\n💰 غنیمت: **{loser_treasury}** لونا پوینت\n💀 تلفات مهاجم: **{attacker_loss}** سرباز\n💀 تلفات مدافع: **{target_loss}** سرباز\n🏥 مجروحین: **{injured_count}** فمبوی")
+        
     await cb.message.edit_text(result_text, reply_markup=get_back_keyboard("menu_clan"), parse_mode="Markdown")
     try: await cb.bot.send_message(attacker_clan["owner_id"], f"⚔️ **نتیجه حمله شما:**\n\n{result_text}", parse_mode="Markdown")
     except: pass
     try: await cb.bot.send_message(target_clan["owner_id"], f"🚨 **به کلن شما حمله شد!**\n\n{result_text}", parse_mode="Markdown")
     except: pass
-
-# ==========================================
-# 🏥 بیمارستان و تعمیرگاه
-# ==========================================
 
 @router.callback_query(F.data == "clan_hospital")
 async def clan_hospital(cb: types.CallbackQuery):
