@@ -340,7 +340,7 @@ async def cmd_panel(message: types.Message):
     await message.reply(panel_text, parse_mode="Markdown", reply_markup=get_main_keyboard(message.from_user.id))
 
 # ==========================================
-# بخش دکمه‌های شیشه‌ای (با امنیت کامل)
+# بخش دکمه‌های شیشه‌ای
 # ==========================================
 
 @dp.callback_query(F.data.startswith("menu_main_"))
@@ -962,7 +962,6 @@ async def text_buy_patch(message: types.Message):
         await message.reply("✅ پچ‌پچ خریداری شد!", reply_markup=get_main_keyboard(message.from_user.id))
     else: await message.reply("❌ پوینت کمه!", reply_markup=get_main_keyboard(message.from_user.id))
 
-# --- لونا فایت ---
 @dp.message(F.text.lower().startswith("لونا فایت "))
 async def start_luna_fight(message: types.Message):
     if message.chat.type == ChatType.PRIVATE: return await message.reply("❌ فایت فقط توی گروه‌ها انجام میشه!")
