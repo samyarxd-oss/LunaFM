@@ -4,13 +4,28 @@ import time
 from aiogram import Router, types, F
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from database.db import users_collection, clans_collection
-from handlers.main_menu import get_main_keyboard, get_back_keyboard
 
 router = Router()
 
 # ✅ محدودیت‌ها برای جلوگیری از اکسپلویت
 MAX_CLAN_MEMBERS = 50
 MAX_CLAN_LEVEL = 15
+
+# 👈 این دو تابع رو از main.py کپی کردیم تا وابستگی به پوشه handlers حذف بشه
+def get_main_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="مای لونا😖", callback_data="menu_my_luna")],
+        [InlineKeyboardButton(text="🏰 کلن", callback_data="menu_clan")],
+        [InlineKeyboardButton(text="🐱 مزرعه گربه‌ها", callback_data="menu_farm"), InlineKeyboardButton(text="⛏️ ماینر", callback_data="menu_miner")],
+        [InlineKeyboardButton(text="لونا ارز ( بیزینس💶)", callback_data="menu_exchange"), InlineKeyboardButton(text="🛒 سوپرمارکت", callback_data="menu_shop")],
+        [InlineKeyboardButton(text="کارخونه فمبویا🍪", callback_data="menu_factory"), InlineKeyboardButton(text="لونا فرند🎀", callback_data="menu_luna_friend")],
+        [InlineKeyboardButton(text="🏙️ شهر فمبوی‌ها", callback_data="menu_city"), InlineKeyboardButton(text="🐭 شکار موش", callback_data="menu_mouse")],
+        [InlineKeyboardButton(text="🏆 لیدربرد", callback_data="menu_leaderboard")],
+        [InlineKeyboardButton(text="➕ افزودن به گروه خودت", url="https://t.me/LunaFMbot?startgroup=true")]
+    ])
+
+def get_back_keyboard(callback_data="menu_main"):
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 بازگشت", callback_data=callback_data)]])
 
 def get_clan_keyboard(is_owner=False):
     kb = [
@@ -305,7 +320,8 @@ async def clan_upgrade(cb: types.CallbackQuery):
     await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -cost}})
     await clans_collection.update_one({"uid": clan["uid"]}, {"$inc": {"level": 1}})
     await cb.answer("✅ کلن ارتقا یافت!", show_alert=True)
-    # ✅ برای رفرش، خود تابع menu_clan رو صدا می‌زنیم ولی با آیدی جدید
+    
+    # رفرش منو
     clan = await clans_collection.find_one({"uid": clan["uid"]})
     is_owner = True
     text = (
@@ -332,7 +348,6 @@ async def clan_defense(cb: types.CallbackQuery):
     await users_collection.update_one({"user_id": user_id}, {"$inc": {"luna_points": -20}})
     await clans_collection.update_one({"uid": clan["uid"]}, {"$inc": {"defense": 1}})
     await cb.answer("🛡️ پدافند خریده شد!", show_alert=True)
-    # رفرش منو
     await menu_clan(cb)
 
 @router.callback_query(F.data == "clan_soldier")
