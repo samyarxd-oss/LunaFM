@@ -1,3 +1,4 @@
+
 import logging
 import random
 import time
@@ -44,11 +45,18 @@ async def start_web_server():
     runner = web.AppRunner(app); await runner.setup()
     site = web.TCPSite(runner, "0.0.0.0", PORT); await site.start()
 
+# ✅ اصلاح تابع چک عضویت (مدیریت ادمین‌ها)
 async def is_member(user_id):
     try:
         member = await bot.get_chat_member(chat_id=SPONSOR_CHANNEL, user_id=user_id)
-        return member.status in ["member", "administrator", "creator"]
-    except: return False
+        # اگه کاربر مالک، ادمین یا عضو کانال باشه یعنی اجازه داره
+        if member.status in ["member", "administrator", "creator"]:
+            return True
+        return False
+    except Exception as e:
+        # اگه خطای دسترسی داشت (مثلاً ربات ادمین کانال نیست)
+        logging.error(f"Error checking membership for {user_id}: {e}")
+        return False
 
 # --- نمودار XP ---
 def get_xp_bar(xp):
@@ -122,28 +130,24 @@ async def add_xp_and_check_level(user_id, xp_amount):
 async def update_market_price():
     global LUNA_COIN_PRICE
     while True:
-        # ✅ تغییر نوسان و زمان به 0.5 ثانیه
         LUNA_COIN_PRICE = max(0.1, round(LUNA_COIN_PRICE + random.uniform(-0.05, 0.05), 2))
         await asyncio.sleep(0.5)
 
 async def background_tasks():
     while True:
         current_time = time.time()
-        # تولیدمثل گربه‌ها
         for user in await users_collection.find({"male_cats": {"$gte": 1}, "female_cats": {"$gte": 1}, "inventory.milk": {"$gt": 0}}).to_list(None):
             if current_time - user.get("last_cat_birth", 0) >= 86400:
                 kittens = random.randint(1, 3)
                 await users_collection.update_one({"user_id": user["user_id"]}, {"$set": {"last_cat_birth": current_time}, "$inc": {"kittens": kittens, "inventory.milk": -1}})
                 try: await bot.send_message(user["user_id"], f"🐱 **خبر خوش!**\nگربه‌هات {kittens} تا بچه گربه به دنیا آوردن! (۱ شیر مصرف شد)")
                 except: pass
-        # بیماری گربه
         for user in await users_collection.find({"kittens": {"$gt": 0}, "sick_kitten": False}).to_list(None):
             if random.random() < 0.05:
                 await users_collection.update_one({"user_id": user["user_id"]}, {"$set": {"sick_kitten": True}})
                 kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="پرداخت ۱۰ سکه D:", callback_data=f"heal_kitten_{user['user_id']}")],[InlineKeyboardButton(text="بزار بمیره:)", callback_data=f"kill_kitten_{user['user_id']}")]])
                 try: await bot.send_message(user["user_id"], "🦠 **بچه گربه‌ت مریض شده!**\nهزینه دوای اون ۱۰ لونا پوینت هست.", reply_markup=kb)
                 except: pass
-        # شهر
         for user in await users_collection.find({"city_population": {"$gt": 0}}).to_list(None):
             if current_time - user.get("last_city_rent", 0) >= 86400:
                 pop, houses = user.get("city_population", 0), user.get("city_houses", 0)
@@ -162,7 +166,6 @@ async def background_tasks():
                         await users_collection.update_one({"user_id": user["user_id"]}, {"$set": {"city_population": 0, "last_city_rent": current_time}})
                         try: await bot.send_message(user["user_id"], "💸 **ورشکستگی!**\nپوینت کافی نداشتی و فمبوی‌ها رفتن!")
                         except: pass
-        # کارخانه
         for user in await users_collection.find({"factory_level": {"$gte": 1}}).to_list(None):
             fl = user.get("factory_level", 1)
             produce_time = (15 - (fl - 1)) * 60
@@ -294,9 +297,9 @@ async def process_name(message: types.Message, state: FSMContext):
 HELP_TEXT = (
     "🌙 **راهنمای کامل لونا**\n\n"
     "**دستورات متنی:**\n"
-    "`لونا` / `لونا پوینت` / `مای لونا`: گرفتن پوینت\n"
+    "`لونا` / `لونا پوینت`: گرفتن پوینت\n"
     "`ناز`: نوازش لونا (۱ تا ۲۰ پوینت)\n"
-    "`پنل`: دیدن وضعیت\n"
+    "`پنل` / `مای لونا`: دیدن وضعیت\n"
     "`لونا فایت [عدد]`: شروع شرط‌بندی\n"
     "`دوست شو`: دوست شدن (با ریپلای)\n"
     "`هدیه تدی/گیفت/ستاره`: هدیه دادن (با ریپلای)\n"
@@ -317,7 +320,7 @@ HELP_TEXT = (
 @dp.message(F.text.lower().in_(["راهنما", "help"]))
 async def cmd_help(message: types.Message): await message.reply(HELP_TEXT, parse_mode="Markdown", reply_markup=get_main_keyboard())
 
-@dp.message(F.text.lower().in_(["پنل"]))
+@dp.message(F.text.lower().in_(["پنل", "مای لونا"]))
 async def cmd_panel(message: types.Message):
     user = await users_collection.find_one({"user_id": message.from_user.id})
     if not user: return await message.reply("اول /start رو بزن.")
@@ -392,22 +395,9 @@ async def process_new_name(message: types.Message, state: FSMContext):
     user = await users_collection.find_one({"user_id": message.from_user.id})
     if user.get("luna_points", 0) < 50:
         await state.clear(); return await message.reply("❌ پوینت کافی نداری! (نیاز: ۵۰)", reply_markup=get_back_keyboard("menu_my_luna"))
-    
     await users_collection.update_one({"user_id": message.from_user.id}, {"$set": {"name": new_name}, "$inc": {"luna_points": -50}})
-    
-    # ✅ آپدیت کردن اسم در کلن ها
-    await clans_collection.update_many(
-        {"members.user_id": message.from_user.id},
-        {"$set": {"members.$[elem].name": new_name}},
-        array_filters=[{"elem.user_id": message.from_user.id}]
-    )
-    # ✅ آپدیت کردن اسم در لیست دوستان دیگران
-    await users_collection.update_many(
-        {"friends.user_id": message.from_user.id},
-        {"$set": {"friends.$[elem].name": new_name}},
-        array_filters=[{"elem.user_id": message.from_user.id}]
-    )
-    
+    await clans_collection.update_many({"members.user_id": message.from_user.id}, {"$set": {"members.$[elem].name": new_name}}, array_filters=[{"elem.user_id": message.from_user.id}])
+    await users_collection.update_many({"friends.user_id": message.from_user.id}, {"$set": {"friends.$[elem].name": new_name}}, array_filters=[{"elem.user_id": message.from_user.id}])
     await message.reply(f"✅ اسم لونا با موفقیت به **{new_name}** تغییر کرد! (۵۰ پوینت کسر شد)", reply_markup=get_main_keyboard())
     await state.clear()
 
@@ -452,7 +442,6 @@ async def process_feeding(cb: types.CallbackQuery):
         await cb.message.edit_text(f"😋 لونا {food_info[food_type]['emoji']} {food_info[food_type]['name']} رو خورد!\n🍼 گشنگی‌اش به {new_hunger}٪ رسید.", reply_markup=get_back_keyboard(f"menu_my_luna"))
     else: await cb.answer("❌ این غذا رو نداری!", show_alert=True)
 
-# ✅ سیستم هدیه غذا به دوستان (اضافه شد)
 @dp.callback_query(F.data.startswith("my_luna_gift_food_"))
 async def my_luna_gift_food(cb: types.CallbackQuery):
     owner_id = int(cb.data.split("_")[4])
@@ -472,12 +461,14 @@ async def gift_food_to(cb: types.CallbackQuery):
     parts = cb.data.split("_")
     target_id = int(parts[3]); owner_id = int(parts[4])
     if cb.from_user.id != owner_id: return await cb.answer("انگشت نکن بیتربیت🥺🎀", show_alert=True)
-    user = await users_collection.find_one({"user_id": owner_id})
-    if user.get("inventory", {}).get("milk", 0) > 0:
+    owner_user = await users_collection.find_one({"user_id": owner_id})
+    if not any(f["user_id"] == target_id for f in owner_user.get("friends", [])):
+        return await cb.answer("❌ این کاربر دوست شما نیست!", show_alert=True)
+    if owner_user.get("inventory", {}).get("milk", 0) > 0:
         await users_collection.update_one({"user_id": owner_id}, {"$inc": {"inventory.milk": -1}})
         await users_collection.update_one({"user_id": target_id}, {"$inc": {"inventory.milk": 1}})
         await cb.message.edit_text("✅ ۱ شیر به دوستت هدیه دادی!", reply_markup=get_back_keyboard("menu_my_luna"))
-        try: await cb.bot.send_message(target_id, f"🎁 دوستت {user.get('name')} بهت ۱ شیر هدیه داد!")
+        try: await cb.bot.send_message(target_id, f"🎁 دوستت {owner_user.get('name')} بهت ۱ شیر هدیه داد!")
         except: pass
     else: await cb.answer("❌ شیر نداری!", show_alert=True)
 
@@ -846,7 +837,6 @@ async def luna_response(message: types.Message):
     await add_xp_and_check_level(message.from_user.id, 2)
     hunger_warning = "\n\nکم کم داره گشنم میشه😖🍔 بریم برام غذا بکیر با از دکمه پایین واسم کوکی بگیر بخورم 👈👉:)" if user.get("luna_hunger", 100) < 50 else ""
     
-    # ✅ لیست کامل ۴ عکس
     gallery = [
         {"photo": "https://i.postimg.cc/jd6CJ7XP/In-Shot-20261212-034926121.jpg", "caption": f"H-Hey Hi ! چطوری🥺\nبفرما **{earned} لونا پوینت** :){hunger_warning}"},
         {"photo": "https://i.postimg.cc/sXwR55X7/In-Shot-20261212-042157285.jpg", "caption": f"𝖣𝗈ᑲɑ𝗋౿ **{earned} لونا پوینت** ִ ࣪𖤐.ᐟ{hunger_warning}"},
@@ -862,10 +852,9 @@ async def luna_response(message: types.Message):
     else: await message.reply(chosen["caption"], parse_mode="Markdown", reply_markup=luna_kb)
 
 @dp.message(Command("luna", "لونا"))
-@dp.message(F.text.lower().in_(["لونا", "لونا پوینت", "مای لونا"]))
+@dp.message(F.text.lower().in_(["لونا", "لونا پوینت"]))
 async def on_luna_called(message: types.Message): await luna_response(message)
 
-# ✅ دستور ناز لونا به ناز تغییر کرد
 @dp.message(F.text.lower() == "ناز")
 async def pet_luna_command(message: types.Message):
     user_id = message.from_user.id
@@ -954,8 +943,10 @@ async def join_fight(cb: types.CallbackQuery):
     user = await users_collection.find_one({"user_id": user_id})
     if not user: return await cb.answer("❌ اول /start بزن.", show_alert=True)
     if user.get("luna_points", 0) < fight["amount"]: return await cb.answer(f"❌ پوینت کافی نداری! نیاز: {fight['amount']}", show_alert=True)
+    
     updated = await fights_collection.update_one({"fight_id": fight_id, "status": "waiting"}, {"$set": {"status": "processing", "opponent_id": user_id, "opponent_name": user.get("name")}})
     if updated.modified_count == 0: return await cb.answer("❌ این فایت پر شده یا یکی دیگه زودتر زده!", show_alert=True)
+    
     winner_id = random.choice([fight["starter_id"], user_id])
     loser_id = fight["starter_id"] if winner_id == user_id else user_id
     winner_user = await users_collection.find_one({"user_id": winner_id})
@@ -967,10 +958,14 @@ async def join_fight(cb: types.CallbackQuery):
         winner_mention = get_mention_html(winner_user.get("name"), winner_id)
         loser_mention = get_mention_html(loser_user.get("name"), loser_id)
         final_text = (f"|-نتیجه لونا فایت 🎀\n|--وینر 🎉 : {winner_mention} .✦ ݁˖\n|---لوزر 😖 : {loser_mention}\n-> انتقال **{fight['amount']} لونا پوینت** به {winner_mention} انجام شد . >⩊<.ᐟ")
-        await cb.message.edit_text(final_text, reply_markup=None, parse_mode="HTML")
+        try: await cb.message.delete()
+        except: pass
+        await cb.message.answer(final_text, parse_mode="HTML")
     else:
         await fights_collection.update_one({"fight_id": fight_id}, {"$set": {"status": "finished"}})
-        await cb.message.edit_text("❌ فایت به دلیل خطای سیستمی لغو شد.", reply_markup=None)
+        try: await cb.message.delete()
+        except: pass
+        await cb.message.answer("❌ فایت به دلیل خطای سیستمی لغو شد.")
 
 # --- سیستم دزدی ---
 @dp.message(F.text.lower() == "دزدی")
@@ -1002,8 +997,7 @@ async def steal_from_user(message: types.Message):
 # --- سیستم انتقال پوینت ---
 @dp.message(F.text.lower().startswith("انتقال "))
 async def transfer_points(message: types.Message):
-    parts = message.text.split()
-    if len(parts) >= 2 and parts[1].lower() == "خزانه": return
+    if message.text.lower().startswith("انتقال خزانه"): return
     if message.chat.type == ChatType.PRIVATE: return await message.reply("❌ انتقال پوینت فقط توی گروه‌ها انجام میشه!")
     if not message.reply_to_message: return await message.reply("❌ روی پیام کسی که می‌خوای بهش پوینت بدی ریپلای کن!")
     try: amount = int(message.text.split()[1])
@@ -1125,7 +1119,6 @@ async def exchange_refresh(cb: types.CallbackQuery):
         await cb.message.edit_text(text, reply_markup=kb, parse_mode="Markdown")
     except Exception as e:
         if "message is not modified" in str(e):
-            # اگه تغییر نکرده بود، پیام جدید بفرست
             await cb.message.answer(text, reply_markup=kb, parse_mode="Markdown")
         else: pass
 
@@ -1162,7 +1155,6 @@ async def cmd_run_py(message: types.Message):
     text = f"Active {now.strftime('%H:%M')} ، {now.strftime('%Y-%m-%d')} ✅️\npanel ? send /admin"
     await message.reply(text)
 
-# ✅ این تابع باید حتما اخر همه هندلرها باشه
 @dp.message(F.chat.type.in_(["group", "supergroup"]))
 async def save_last_chat_id(message: types.Message):
     if message.from_user.is_bot: return
