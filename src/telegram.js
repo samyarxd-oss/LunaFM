@@ -1,44 +1,58 @@
-export async function getUser(env, user_id) {
-  return env.DB.prepare('SELECT * FROM users WHERE user_id = ?').bind(user_id).first();
+export async function tg(env, method, payload) {
+  const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  return res.json();
 }
 
-export async function createUser(env, user_id, name) {
-  const now = Math.floor(Date.now() / 1000);
-  return env.DB.prepare(`
-    INSERT INTO users (user_id, name, last_hunger_update, last_city_rent)
-    VALUES (?, ?, ?, ?)
-  `).bind(user_id, name, now, now).run();
+export async function sendMessage(env, chat_id, text, extra = {}) {
+  return tg(env, 'sendMessage', {
+    chat_id,
+    text,
+    parse_mode: 'HTML',
+    ...extra
+  });
 }
 
-export async function updateUser(env, user_id, fields) {
-  const keys = Object.keys(fields);
-  const sets = keys.map(k => `${k} = ?`).join(', ');
-  const values = keys.map(k => fields[k]);
-  return env.DB.prepare(`UPDATE users SET ${sets} WHERE user_id = ?`)
-    .bind(...values, user_id).run();
+export async function editMessageText(env, chat_id, message_id, text, extra = {}) {
+  return tg(env, 'editMessageText', {
+    chat_id,
+    message_id,
+    text,
+    parse_mode: 'HTML',
+    ...extra
+  });
 }
 
-export async function incrementUser(env, user_id, fields) {
-  const keys = Object.keys(fields);
-  const sets = keys.map(k => `${k} = ${k} + ?`).join(', ');
-  const values = keys.map(k => fields[k]);
-  return env.DB.prepare(`UPDATE users SET ${sets} WHERE user_id = ?`)
-    .bind(...values, user_id).run();
+export async function answerCallback(env, callback_query_id, text = '', show_alert = false) {
+  return tg(env, 'answerCallbackQuery', {
+    callback_query_id,
+    text,
+    show_alert
+  });
 }
 
-export async function getUserState(env, user_id) {
-  const row = await env.DB.prepare('SELECT state FROM user_states WHERE user_id = ?').bind(user_id).first();
-  return row ? row.state : '';
+export async function sendPhoto(env, chat_id, photo, caption, extra = {}) {
+  return tg(env, 'sendPhoto', {
+    chat_id,
+    photo,
+    caption,
+    parse_mode: 'HTML',
+    ...extra
+  });
 }
 
-export async function setUserState(env, user_id, state) {
-  const now = Math.floor(Date.now() / 1000);
-  return env.DB.prepare(`
-    INSERT INTO user_states (user_id, state, updated_at) VALUES (?, ?, ?)
-    ON CONFLICT(user_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at
-  `).bind(user_id, state, now).run();
+export async function getChatMember(env, chat_id, user_id) {
+  const res = await tg(env, 'getChatMember', { chat_id, user_id });
+  return res.ok ? res.result : null;
 }
 
-export async function clearUserState(env, user_id) {
-  return env.DB.prepare('DELETE FROM user_states WHERE user_id = ?').bind(user_id).run();
+export async function deleteMessage(env, chat_id, message_id) {
+  return tg(env, 'deleteMessage', { chat_id, message_id });
+}
+
+export async function forwardMessage(env, chat_id, from_chat_id, message_id) {
+  return tg(env, 'forwardMessage', { chat_id, from_chat_id, message_id });
 }
