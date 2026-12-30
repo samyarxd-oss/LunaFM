@@ -1,4 +1,3 @@
-
 export async function getUser(env, user_id) {
   return env.DB.prepare('SELECT * FROM users WHERE user_id = ?').bind(user_id).first();
 }
