@@ -1,5 +1,5 @@
 import { tg, sendMessage, editMessageText, editMessageCaption, answerCallback, getChatMember, sendPhoto, deleteMessage } from './telegram.js';
-import { getUser, createUser, updateUser, incrementUser, getUserState, setUserState, clearUserState } from './db.js';
+import { getUser, createUser, updateUser, getUserState, setUserState, clearUserState } from './db.js';
 
 const BAD_WORDS = ["فحش", "مادر", "کوس", "کیر", "جنده", "خارکسه", "حرومزاده", "بی ناموس", "سگ", "حرومی", "کونی", "کس"];
 const ADMINS = [8222258608, 8871307379, 8819768041];
@@ -90,9 +90,7 @@ async function addXpAndCheckLevel(env, user_id, xp_amount) {
   if (new_age >= 90) { new_age = 90; final_level = 180; }
   if (new_age >= 10 && !user.city_10_bonus) {
     await updateUser(env, user_id, { luna_points: (user.luna_points || 0) + 1000, city_10_bonus: 1 });
-    try {
-      await sendMessage(env, user_id, "🎉 <b>شهر فمبوی‌ها برات باز شد✅️</b>\nلونا به ۱۰ سالگی رسید و ۱۰۰۰ لونا پوینت هدیه گرفت!");
-    } catch {}
+    try { await sendMessage(env, user_id, "🎉 <b>شهر فمبوی‌ها برات باز شد✅️</b>\nلونا به ۱۰ سالگی رسید و ۱۰۰۰ لونا پوینت هدیه گرفت!"); } catch {}
   }
   await updateUser(env, user_id, { luna_xp: new_xp, luna_level: final_level, luna_age: new_age });
 }
@@ -100,22 +98,16 @@ async function addXpAndCheckLevel(env, user_id, xp_amount) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === 'GET' && url.pathname === '/') {
-      return new Response('Luna Bot is Alive!', { status: 200 });
-    }
+    if (request.method === 'GET' && url.pathname === '/') return new Response('Luna Bot is Alive!', { status: 200 });
     if (request.method === 'POST' && url.pathname === '/webhook') {
-      try {
-        const update = await request.json();
-        await handleUpdate(env, update);
-      } catch (e) { console.error(e); }
+      try { const update = await request.json(); await handleUpdate(env, update); } catch (e) { console.error(e); }
       return new Response('ok', { status: 200 });
     }
     return new Response('Not found', { status: 404 });
   },
-  async scheduled(event, env) {
-    await runBackgroundTasks(env);
-  }
+  async scheduled(event, env) { await runBackgroundTasks(env); }
 };
+
 async function handleUpdate(env, update) {
   try {
     if (update.message) return handleMessage(env, update.message);
@@ -127,358 +119,7 @@ async function handleUpdate(env, update) {
     }
   }
 }
-async function handleMessage(env, msg) {
-  const user_id = msg.from.id;
-  const chat_id = msg.chat.id;
-  const text = (msg.text || '').trim();
-  const lower = text.toLowerCase();
-  const isPrivate = msg.chat.type === 'private';
-const state = await getUserState(env, user_id);
-if (state === 'waiting_for_name' && text && !text.startsWith('/')) {
-  if (BAD_WORDS.some(b => lower.includes(b))) {
-    return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
-  }
-  const existing = await getUser(env, user_id);
-  if (existing) {
-    await clearUserState(env, user_id);
-    return sendMessage(env, chat_id, "ثبت‌نام کردی!");
-  }
-  await createUser(env, user_id, text);
-  await clearUserState(env, user_id);
-  return sendMessage(env, chat_id, `وقتی گفت بگو یعنی الان اسمم <b>${text}</b> شده؟؟؟ چه باحاله🤗`, { reply_markup: getMainKeyboard(user_id) });
-}
 
-if (state === 'waiting_for_new_name' && text && !text.startsWith('/')) {
-  const new_name = text.trim();
-  if (new_name.split(/\s+/).length > 10) return sendMessage(env, chat_id, "❌ اسم نباید بیشتر از ۱۰ کلمه باشه!");
-  if (BAD_WORDS.some(b => new_name.toLowerCase().includes(b))) {
-    return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
-  }
-  const user = await getUser(env, user_id);
-  if ((user.luna_points || 0) < 50) {
-    await clearUserState(env, user_id);
-    return sendMessage(env, chat_id, "❌ پوینت کافی نداری! (نیاز: ۵۰)", { reply_markup: getBackKeyboard("menu_my_luna", user_id) });
-  }
-  await updateUser(env, user_id, { name: new_name, luna_points: (user.luna_points || 0) - 50 });
-  await env.DB.prepare('UPDATE friends SET friend_name = ? WHERE friend_id = ?').bind(new_name, user_id).run();
-  await clearUserState(env, user_id);
-  return sendMessage(env, chat_id, `✅ اسم لونا با موفقیت به <b>${new_name}</b> تغییر کرد! (۵۰ پوینت کسر شد)`, { reply_markup: getMainKeyboard(user_id) });
-}
-  if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
-    const u = await getUser(env, user_id);
-    if (u) await updateUser(env, user_id, { last_chat_id: chat_id });
-  }
-
-  if (text === '/start' || lower.startsWith('/start@')) {
-    if (!(await isMember(env, user_id))) {
-      return sendMessage(env, chat_id, 'لطفاً اول در کانال ما عضو شوید:', { reply_markup: getJoinKeyboard() });
-    }
-    if (isPrivate) {
-      const welcome = "درود ! من لونام 😶\nمن یه فمبویم 👈👉\nاگه میخوای منو بشناسی منو باید بیاری تو گروهتون !\nآیدی من یعنی @LunaFMbot رو بده بهش و بگو منو عضو کنه^^\nاگه خودت مالکی کافیه بزنی رو دکمه زیر 👇";
-      await sendMessage(env, chat_id, welcome, {
-        reply_markup: { inline_keyboard: [[{ text: "➕ افزودن به گروه", url: "https://t.me/LunaFMbot?startgroup=true", style: "success" }]] }
-      });
-    } else {
-      await sendMessage(env, chat_id, "من لونام :) یه فمبوی بازیگوش👈👉 !\nاگه میخوای باهام ارتباط بگیری باید بلد باشی چطوری باهام رفتار کنی^^ و اگر نه باهات دوست نمیشم😶\nکافیه از /help استفاده کنی !");
-      const user = await getUser(env, user_id);
-      if (!user) {
-        await sendMessage(env, chat_id, "س-سلام :) فکر کنم تو قراره صاحاب من باشی^^ اسم منو چی میزاری؟😶");
-        await setUserState(env, user_id, 'waiting_for_name');
-      } else {
-        await sendMessage(env, chat_id, `خوش برگشتی ${user.name}! 🐱`, { reply_markup: getMainKeyboard(user_id) });
-      }
-    }
-    return;
-  }
-
-  if (text === '/admin' && ADMINS.includes(user_id)) {
-    return sendMessage(env, chat_id, "👑 <b>پنل مدیریت مخفی</b>\nاز دکمه‌های زیر استفاده کنید:", { reply_markup: getAdminKeyboard() });
-  }
-
-  if (text === '/help' || lower === 'راهنما' || lower === 'help') {
-    const helpText =
-      "🌙 <b>راهنمای کامل لونا</b>\n\n" +
-      "<b>دستورات متنی:</b>\n" +
-      "`لونا` / `لونا پوینت`: گرفتن پوینت\n" +
-      "`ناز`: نوازش لونا (۱ تا ۲۰ پوینت)\n" +
-      "`پنل` / `مای لونا`: دیدن وضعیت\n" +
-      "`لونا فایت [عدد]`: شروع شرط‌بندی\n" +
-      "`دوست شو`: دوست شدن (با ریپلای)\n" +
-      "`هدیه تدی/گیفت/ستاره`: هدیه دادن (با ریپلای)\n" +
-      "`دزدی`: دزدی از کاربر (با ریپلای، ۱ تا ۲۰ پوینت)\n" +
-      "`انتقال [عدد]`: انتقال پوینت (با ریپلای)\n" +
-      "`واریز بانک [مبلغ]` / `برداشت بانک [مبلغ]`\n" +
-      "`خرید کارخانه` / `فروش بیسکوئیت [عدد]` / `خرید پچ پچ`\n\n" +
-      "از منوی زیر هم می‌تونی استفاده کنی:";
-    return sendMessage(env, chat_id, helpText, { reply_markup: getMainKeyboard(user_id) });
-  }
-
-  if (text === 'پنل' || text === 'مای لونا') {
-    const user = await getUser(env, user_id);
-    if (!user) return sendMessage(env, chat_id, "اول /start رو بزن.");
-    await processUserStats(env, user_id);
-    const u = await getUser(env, user_id);
-    if ((u.luna_age || 2) >= 10 && !u.city_10_bonus) {
-      await updateUser(env, user_id, { luna_points: (u.luna_points || 0) + 1000, city_10_bonus: 1 });
-      await sendMessage(env, chat_id, "🎉 <b>شهر فمبوی‌ها برات باز شد✅️</b>\nلونا به ۱۰ سالگی رسید و ۱۰۰۰ لونا پوینت هدیه گرفت!");
-    }
-    const u2 = await getUser(env, user_id);
-    const xpBar = getXpBar(u2.luna_xp || 0);
-    const totalCats = (u2.male_cats || 0) + (u2.female_cats || 0) + (u2.kittens || 0);
-    const panelText =
-      `👤 <b>پنل شما</b>\n` +
-      `📛 اسم لونا: <b>${u2.name}</b>\n` +
-      `👈👉 <b>سطح : ${u2.luna_level}</b>  XP: ${xpBar}\n` +
-      `🎂 سن لونا: ${u2.luna_age} سال\n` +
-      `💰 پوینت: <b>${u2.luna_points}</b>\n` +
-      `🪙 ارز: <b>${u2.luna_coin}</b>\n` +
-      `🍼 گشنگی: <b>${u2.luna_hunger}٪</b>\n` +
-      `🏙️ جمعیت: ${u2.city_population} | خونه: ${u2.city_houses}\n` +
-      `🍪 پچ‌پچ: ${u2.patch_patch} | کارخانه: لول ${u2.factory_level}\n` +
-      `🐱 تعداد کل گربه‌ها: ${totalCats} عدد`;
-    return sendMessage(env, chat_id, panelText, { reply_markup: getMainKeyboard(user_id) });
-  }
-
-  if (lower === 'لونا' || lower === 'لونا پوینت' || text === '/luna') {
-    return lunaResponse(env, msg);
-  }
-
-  if (lower === 'ناز') {
-    const user = await getUser(env, user_id);
-    if (!user) return sendMessage(env, chat_id, "❌ اول /start بزن تا باهام آشنا بشی!");
-    const last_pet = user.last_luna_pet || 0;
-    if (nowSec() - last_pet < 60) {
-      return sendMessage(env, chat_id, `😖 هنوز خستم! ${60 - (nowSec() - last_pet)} ثانیه دیگه دوباره نازم کن...`);
-    }
-    const earned = Math.floor(Math.random() * 20) + 1;
-    await updateUser(env, user_id, { luna_points: (user.luna_points || 0) + earned, last_luna_pet: nowSec() });
-    await addXpAndCheckLevel(env, user_id, 1);
-    return sendMessage(env, chat_id, `م-مرسی نازم کردی😖:) بیا این <b>${earned}</b> لونا پوینت مال تو 🐈‍⬛️`);
-  }
-
-  if (lower.startsWith('لونا فایت ')) {
-    if (isPrivate) return sendMessage(env, chat_id, "❌ فایت فقط توی گروه‌ها انجام میشه!");
-    const m = text.match(/\d+/);
-    if (!m) return sendMessage(env, chat_id, "❌ فرمت اشتباه. مثال: `لونا فایت 1000`");
-    const amount = parseInt(m[0]);
-    if (amount <= 0) return sendMessage(env, chat_id, "❌ مقدار شرط باید بیشتر از صفر باشه.");
-    const user = await getUser(env, user_id);
-    if (!user) return sendMessage(env, chat_id, "❌ اول /start بزن.");
-    if ((user.luna_points || 0) < amount) return sendMessage(env, chat_id, `❌ پوینت کافی نداری! موجودی: ${user.luna_points}`);
-    await env.DB.prepare(`UPDATE fights SET status = 'expired' WHERE chat_id = ? AND status = 'waiting' AND created_at < ?`).bind(chat_id, nowSec() - 300).run();
-    const fight_id = String(nowSec());
-    await env.DB.prepare(`INSERT INTO fights (fight_id, starter_id, starter_name, amount, status, chat_id, created_at) VALUES (?, ?, ?, ?, 'waiting', ?, ?)`)
-      .bind(fight_id, user_id, user.name, amount, chat_id, nowSec()).run();
-    const mention = getMentionHtml(user.name, user_id);
-    return sendMessage(env, chat_id, `⚔️ <b>لونا فایت شروع شد!</b>\nشرط: <b>${amount} لونا پوینت</b>\nچه کسی جرات داره با ${mention} بجنگه؟! 👇`, {
-      reply_markup: { inline_keyboard: [[{ text: "🥊 من می‌جنگم!", callback_data: `fight_join_${fight_id}`, style: "success" }]] }
-    });
-  }
-
-  if (lower === 'دزدی') {
-    if (isPrivate) return sendMessage(env, chat_id, "❌ دزدی فقط توی گروه‌ها انجام میشه!");
-    if (!msg.reply_to_message) return sendMessage(env, chat_id, "❌ روی پیام کسی که می‌خوای ازش دزدی کنی ریپلای کن!");
-    const thief_id = user_id;
-    const victim_id = msg.reply_to_message.from.id;
-    if (thief_id === victim_id) return sendMessage(env, chat_id, "❌ نمیتونی از خودت دزدی کنی! 😅");
-    const thief = await getUser(env, thief_id);
-    const victim = await getUser(env, victim_id);
-    if (!thief) return sendMessage(env, chat_id, "❌ اول /start بزن.");
-    if (!victim) return sendMessage(env, chat_id, "❌ این کاربر توی ربات ثبت‌نام نکرده!");
-    const last_steal = thief.last_steal_time || 0;
-    if (nowSec() - last_steal < 3600) {
-      return sendMessage(env, chat_id, `⏰ هنوز ${Math.floor((3600 - (nowSec() - last_steal)) / 60)} دقیقه تا دزدی بعدی مونده!`);
-    }
-    let steal_amount = Math.floor(Math.random() * 20) + 1;
-    const victim_points = victim.luna_points || 0;
-    if (victim_points <= 0) {
-      await updateUser(env, thief_id, { last_steal_time: nowSec() });
-      return sendMessage(env, chat_id, "❌ طرف هیچ پوینتی توی جیبش نداره که دزدی کنی! 😅");
-    }
-    if (victim_points < steal_amount) steal_amount = victim_points;
-    await updateUser(env, victim_id, { luna_points: victim_points - steal_amount });
-    await updateUser(env, thief_id, { luna_points: (thief.luna_points || 0) + steal_amount, last_steal_time: nowSec() });
-    const mention = getMentionHtml(victim.name, victim_id);
-    return sendMessage(env, chat_id, `دزدی با موفقیت انجام شد😼 <b>${steal_amount}</b> لونا پوینت از ${mention} دزدیدیم🥷`);
-  }
-
-  if (lower.startsWith('انتقال ')) {
-    if (lower.startsWith('انتقال خزانه')) return;
-    if (isPrivate) return sendMessage(env, chat_id, "❌ انتقال پوینت فقط توی گروه‌ها انجام میشه!");
-    if (!msg.reply_to_message) return sendMessage(env, chat_id, "❌ روی پیام کسی که می‌خوای بهش پوینت بدی ریپلای کن!");
-    const m = text.match(/\d+/);
-    if (!m) return sendMessage(env, chat_id, "❌ فرمت اشتباه. مثال: `انتقال 100` (با ریپلای)");
-    const amount = parseInt(m[0]);
-    if (amount <= 0) return sendMessage(env, chat_id, "❌ مقدار باید بیشتر از صفر باشه!");
-    const sender = await getUser(env, user_id);
-    const receiver_id = msg.reply_to_message.from.id;
-    if (user_id === receiver_id) return sendMessage(env, chat_id, "❌ نمیتونی به خودت پوینت بدی! 😅");
-    const receiver = await getUser(env, receiver_id);
-    if (!sender) return sendMessage(env, chat_id, "❌ اول /start بزن.");
-    if (!receiver) return sendMessage(env, chat_id, "❌ این کاربر توی ربات ثبت‌نام نکرده!");
-    if ((sender.luna_points || 0) < amount) return sendMessage(env, chat_id, `❌ پوینت کافی نداری! موجودی: ${sender.luna_points || 0}`);
-    await updateUser(env, user_id, { luna_points: (sender.luna_points || 0) - amount });
-    await updateUser(env, receiver_id, { luna_points: (receiver.luna_points || 0) + amount });
-    return sendMessage(env, chat_id, `💸 <b>انتقال انجام شد!</b>\n${getMentionHtml(sender.name, user_id)} <b>${amount}</b> لونا پوینت به ${getMentionHtml(receiver.name, receiver_id)} داد! 🎀`);
-  }
-
-  if (lower === 'دوست شو') {
-    if (isPrivate) return sendMessage(env, chat_id, "❌ دوست شدن فقط توی گروه‌ها انجام میشه!");
-    if (!msg.reply_to_message) return sendMessage(env, chat_id, "❌ روی پیام کسی که می‌خوای باهاش دوست بشی ریپلای کن.");
-    const target_id = msg.reply_to_message.from.id;
-    if (user_id === target_id) return sendMessage(env, chat_id, "❌ نمیتونی با خودت دوست بشی!");
-    const sender = await getUser(env, user_id);
-    const target = await getUser(env, target_id);
-    if (!sender || !target) return sendMessage(env, chat_id, "❌ هر دو کاربر باید توی ربات ثبت‌نام کرده باشن.");
-    const existing = await env.DB.prepare('SELECT * FROM friends WHERE user_id = ? AND friend_id = ?').bind(user_id, target_id).first();
-    if (existing) return sendMessage(env, chat_id, "❌ شما قبلاً با این شخص دوست شدید!");
-    await env.DB.prepare('INSERT INTO friends (user_id, friend_id, friend_name) VALUES (?, ?, ?)').bind(user_id, target_id, target.name).run();
-    await env.DB.prepare('INSERT INTO friends (user_id, friend_id, friend_name) VALUES (?, ?, ?)').bind(target_id, user_id, sender.name).run();
-    return sendMessage(env, chat_id, `🎀 <b>دوستی جدید!</b>\n${getMentionHtml(sender.name, user_id)} و ${getMentionHtml(target.name, target_id)} حالا با هم دوست شدن! .✦ ݁˖`);
-  }
-
-  if (lower.startsWith('هدیه ')) {
-    if (isPrivate) return sendMessage(env, chat_id, "❌ هدیه دادن فقط توی گروه‌ها انجام میشه!");
-    const parts = text.split(/\s+/);
-    if (parts.length < 2) return sendMessage(env, chat_id, "❌ فرمت اشتباه. مثال: `هدیه تدی`");
-    const gift_name = parts[1];
-    if (!msg.reply_to_message) return sendMessage(env, chat_id, "❌ لطفاً روی پیام کاربر ریپلای کن.");
-    const target_id = msg.reply_to_message.from.id;
-    if (user_id === target_id) return sendMessage(env, chat_id, "❌ نمیتونی به خودت هدیه بدی!");
-    const gift_prices = {"پچ‌پچ": 10, "تدی": 50, "گیفت": 100, "ستاره": 300};
-    const gift_emojis = {"پچ‌پچ": "🍪", "تدی": "🧸", "گیفت": "🎁", "ستاره": "⭐️"};
-    if (!gift_prices[gift_name]) return sendMessage(env, chat_id, "❌ هدیه نامعتبر! هدیه‌های موجود: پچ‌پچ، تدی، گیفت، ستاره");
-    const price = gift_prices[gift_name];
-    const sender = await getUser(env, user_id);
-    const target = await getUser(env, target_id);
-    if (!sender || !target) return sendMessage(env, chat_id, "❌ هر دو کاربر باید توی ربات ثبت‌نام کرده باشن.");
-    if ((sender.luna_points || 0) < price) return sendMessage(env, chat_id, `❌ پوینت کافی نداری! (نیاز: ${price})`);
-    await updateUser(env, user_id, { luna_points: (sender.luna_points || 0) - price });
-    if (gift_name === "پچ‌پچ") {
-      await updateUser(env, target_id, { patch_patch: (target.patch_patch || 0) + 1 });
-    } else {
-      await env.DB.prepare('INSERT INTO collection (user_id, name, sender_name, sender_id, created_at) VALUES (?, ?, ?, ?, ?)')
-        .bind(target_id, gift_emojis[gift_name], sender.name, user_id, nowSec()).run();
-    }
-    return sendMessage(env, chat_id, `🎁 <b>هدیه ارسال شد!</b>\n${getMentionHtml(sender.name, user_id)} یک ${gift_emojis[gift_name]} برای ${getMentionHtml(target.name, target_id)} فرستاد! .✦ ݁˖`);
-  }
-
-  if (lower.startsWith('واریز بانک ')) {
-    const m = text.match(/\d+/);
-    if (!m) return sendMessage(env, chat_id, "❌ فرمت اشتباه. مثال: `واریز بانک 100`");
-    const amount = parseInt(m[0]);
-    if (amount <= 0) return sendMessage(env, chat_id, "❌ مقدار باید بیشتر از صفر باشه!");
-    const user = await getUser(env, user_id);
-    if (!user) return sendMessage(env, chat_id, "❌ اول /start بزن.");
-    const cap = getBankCap(user.bank_level || 1);
-    const tax = Math.floor(amount * BANK_TAX);
-    const net = amount - tax;
-    if ((user.bank_balance || 0) + net > cap) return sendMessage(env, chat_id, `❌ سقف بانک شما ${cap} پوینته! (موجودی فعلی: ${user.bank_balance || 0})`);
-    if ((user.luna_points || 0) < amount) return sendMessage(env, chat_id, `❌ پوینت کافی نداری! موجودی: ${user.luna_points || 0}`);
-    await updateUser(env, user_id, { luna_points: (user.luna_points || 0) - amount, bank_balance: (user.bank_balance || 0) + net });
-    return sendMessage(env, chat_id, `✅ <b>واریز موفق!</b>\n💰 مبلغ: ${amount}\n💸 مالیات: ${tax} (${Math.round(BANK_TAX * 100)}٪)\n💳 واریز شده به بانک: <b>${net}</b>\n🏦 موجودی بانک: <b>${(user.bank_balance || 0) + net}</b> / ${cap}`);
-  }
-
-  if (lower.startsWith('برداشت بانک ')) {
-    const m = text.match(/\d+/);
-    if (!m) return sendMessage(env, chat_id, "❌ فرمت اشتباه. مثال: `برداشت بانک 100`");
-    const amount = parseInt(m[0]);
-    if (amount <= 0) return sendMessage(env, chat_id, "❌ مقدار باید بیشتر از صفر باشه!");
-    const user = await getUser(env, user_id);
-    if (!user) return sendMessage(env, chat_id, "❌ اول /start بزن.");
-    if ((user.bank_balance || 0) < amount) return sendMessage(env, chat_id, `❌ موجودی بانک کافی نیست! موجودی: ${user.bank_balance || 0}`);
-    const tax = Math.floor(amount * BANK_TAX);
-    const net = amount - tax;
-    await updateUser(env, user_id, { luna_points: (user.luna_points || 0) + net, bank_balance: (user.bank_balance || 0) - amount });
-    return sendMessage(env, chat_id, `✅ <b>برداشت موفق!</b>\n💰 مبلغ: ${amount}\n💸 مالیات: ${tax} (${Math.round(BANK_TAX * 100)}٪)\n💳 به موجودی اضافه شد: <b>${net}</b>\n🏦 موجودی بانک: <b>${(user.bank_balance || 0) - amount}</b>`);
-  }
-
-  if (text.startsWith('/send') && ADMINS.includes(user_id)) {
-    const content = text.replace('/send', '').trim();
-    const all_users = await env.DB.prepare('SELECT user_id FROM users WHERE is_blocked = 0').all();
-    let success = 0, failed = 0;
-    for (const u of all_users.results) {
-      try {
-        if (msg.reply_to_message) {
-          await tg(env, 'forwardMessage', { chat_id: u.user_id, from_chat_id: chat_id, message_id: msg.reply_to_message.message_id });
-        } else if (content) {
-          await sendMessage(env, u.user_id, content);
-        }
-        success++;
-        await new Promise(r => setTimeout(r, 50));
-      } catch { failed++; }
-    }
-    return sendMessage(env, chat_id, `✅ <b>ارسال تمام شد!</b>\nموفق: ${success}\nناموفق: ${failed}`);
-  }
-
-  if ((lower.startsWith('شارژ پوینت ') || lower.startsWith('+ شارژ پوینت ')) && ADMINS.includes(user_id)) {
-    const nums = text.match(/\d+/g);
-    if (!nums) return sendMessage(env, chat_id, "❌ مثال: `+ شارژ پوینت 500`");
-    const amount = parseInt(nums[0]);
-    let target_uid;
-    if (msg.reply_to_message) target_uid = msg.reply_to_message.from.id;
-    else if (nums.length > 1) target_uid = parseInt(nums[nums.length - 1]);
-    else return sendMessage(env, chat_id, "❌ کاربر رو مشخص کن (ریپلای یا آیدی).");
-    const target_user = await getUser(env, target_uid);
-    if (!target_user) return sendMessage(env, chat_id, "❌ کاربر پیدا نشد!");
-    await updateUser(env, target_uid, { luna_points: (target_user.luna_points || 0) + amount });
-    return sendMessage(env, chat_id, `✅ ${amount} لونا پوینت به ${target_user.name} اضافه شد.`);
-  }
-
-  if ((lower.startsWith('کسر پوینت ') || lower.startsWith('- کسر پوینت ')) && ADMINS.includes(user_id)) {
-    const nums = text.match(/\d+/g);
-    if (!nums) return sendMessage(env, chat_id, "❌ مثال: `- کسر پوینت 500`");
-    const amount = parseInt(nums[0]);
-    let target_uid;
-    if (msg.reply_to_message) target_uid = msg.reply_to_message.from.id;
-    else if (nums.length > 1) target_uid = parseInt(nums[nums.length - 1]);
-    else return sendMessage(env, chat_id, "❌ کاربر رو مشخص کن.");
-    const target_user = await getUser(env, target_uid);
-    if (!target_user) return sendMessage(env, chat_id, "❌ کاربر پیدا نشد!");
-    if ((target_user.luna_points || 0) < amount) return sendMessage(env, chat_id, "❌ موجودی کاربر کافی نیست!");
-    await updateUser(env, target_uid, { luna_points: (target_user.luna_points || 0) - amount });
-    return sendMessage(env, chat_id, `✅ ${amount} لونا پوینت از ${target_user.name} کسر شد.`);
-  }
-
-  if (lower === 'خرید کارخانه') {
-    const user = await getUser(env, user_id);
-    if ((user.luna_points || 0) >= 1500) {
-      await updateUser(env, user_id, { luna_points: (user.luna_points || 0) - 1500, factory_level: 1 });
-      return sendMessage(env, chat_id, "✅ کارخانه خریداری شد!", { reply_markup: getMainKeyboard(user_id) });
-    }
-    return sendMessage(env, chat_id, "❌ پوینت کمه!", { reply_markup: getMainKeyboard(user_id) });
-  }
-
-  if (lower.startsWith('فروش بیسکوئیت ')) {
-    const m = text.match(/\d+/);
-    if (!m) return sendMessage(env, chat_id, "❌ مثال: `فروش بیسکوئیت 10`");
-    const amount = parseInt(m[0]);
-    const user = await getUser(env, user_id);
-    if ((user.patch_patch || 0) >= amount) {
-      const earned = amount * 5;
-      await updateUser(env, user_id, { luna_points: (user.luna_points || 0) + earned, patch_patch: (user.patch_patch || 0) - amount });
-      return sendMessage(env, chat_id, `✅ ${amount} پچ‌پچ فروختی و ${earned} پوینت گرفتی!`);
-    }
-    return sendMessage(env, chat_id, "❌ پچ‌پچ کمه!");
-  }
-
-  if (lower === 'خرید پچ پچ') {
-    const user = await getUser(env, user_id);
-    if ((user.luna_points || 0) >= 10) {
-      await updateUser(env, user_id, { luna_points: (user.luna_points || 0) - 10, patch_patch: (user.patch_patch || 0) + 1 });
-      return sendMessage(env, chat_id, "✅ پچ‌پچ خریداری شد!", { reply_markup: getMainKeyboard(user_id) });
-    }
-    return sendMessage(env, chat_id, "❌ پوینت کمه!", { reply_markup: getMainKeyboard(user_id) });
-  }
-
-  if (text === '/run.py') {
-  const now = new Date();
-  return sendMessage(env, chat_id, `Active ${now.toTimeString().slice(0,5)} ، ${now.toISOString().slice(0,10)} ✅️\npanel ? send /admin`);
-  }
-}
-    async function lunaResponse(env, msg) {
-  const user_id = msg.from.id;
-  const chat_id = msg.chat.id;
 async function handleMessage(env, msg) {
   try {
     const user_id = msg.from.id;
@@ -487,17 +128,11 @@ async function handleMessage(env, msg) {
     const lower = text.toLowerCase();
     const isPrivate = msg.chat.type === 'private';
 
-    // === ثبت‌نام و تغییر اسم (اول از همه) ===
     const state = await getUserState(env, user_id);
     if (state === 'waiting_for_name' && text && !text.startsWith('/')) {
-      if (BAD_WORDS.some(b => lower.includes(b))) {
-        return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
-      }
+      if (BAD_WORDS.some(b => lower.includes(b))) return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
       const existing = await getUser(env, user_id);
-      if (existing) {
-        await clearUserState(env, user_id);
-        return sendMessage(env, chat_id, "ثبت‌نام کردی!");
-      }
+      if (existing) { await clearUserState(env, user_id); return sendMessage(env, chat_id, "ثبت‌نام کردی!"); }
       await createUser(env, user_id, text);
       await clearUserState(env, user_id);
       return sendMessage(env, chat_id, `وقتی گفت بگو یعنی الان اسمم <b>${text}</b> شده؟؟؟ چه باحاله🤗`, { reply_markup: getMainKeyboard(user_id) });
@@ -506,54 +141,36 @@ async function handleMessage(env, msg) {
     if (state === 'waiting_for_new_name' && text && !text.startsWith('/')) {
       const new_name = text.trim();
       if (new_name.split(/\s+/).length > 10) return sendMessage(env, chat_id, "❌ اسم نباید بیشتر از ۱۰ کلمه باشه!");
-      if (BAD_WORDS.some(b => new_name.toLowerCase().includes(b))) {
-        return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
-      }
+      if (BAD_WORDS.some(b => new_name.toLowerCase().includes(b))) return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
       const user = await getUser(env, user_id);
-      if ((user.luna_points || 0) < 50) {
-        await clearUserState(env, user_id);
-        return sendMessage(env, chat_id, "❌ پوینت کافی نداری! (نیاز: ۵۰)", { reply_markup: getBackKeyboard("menu_my_luna", user_id) });
-      }
+      if ((user.luna_points || 0) < 50) { await clearUserState(env, user_id); return sendMessage(env, chat_id, "❌ پوینت کافی نداری! (نیاز: ۵۰)", { reply_markup: getBackKeyboard("menu_my_luna", user_id) }); }
       await updateUser(env, user_id, { name: new_name, luna_points: (user.luna_points || 0) - 50 });
       await env.DB.prepare('UPDATE friends SET friend_name = ? WHERE friend_id = ?').bind(new_name, user_id).run();
       await clearUserState(env, user_id);
       return sendMessage(env, chat_id, `✅ اسم لونا با موفقیت به <b>${new_name}</b> تغییر کرد! (۵۰ پوینت کسر شد)`, { reply_markup: getMainKeyboard(user_id) });
     }
 
-    // === ذخیره last_chat_id در گروه ===
     if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
       const u = await getUser(env, user_id);
       if (u) await updateUser(env, user_id, { last_chat_id: chat_id });
     }
 
-    // === /start ===
     if (text === '/start' || lower.startsWith('/start@')) {
-      if (!(await isMember(env, user_id))) {
-        return sendMessage(env, chat_id, 'لطفاً اول در کانال ما عضو شوید:', { reply_markup: getJoinKeyboard() });
-      }
+      if (!(await isMember(env, user_id))) return sendMessage(env, chat_id, 'لطفاً اول در کانال ما عضو شوید:', { reply_markup: getJoinKeyboard() });
       if (isPrivate) {
         const welcome = "درود ! من لونام 😶\nمن یه فمبویم 👈👉\nاگه میخوای منو بشناسی منو باید بیاری تو گروهتون !\nآیدی من یعنی @LunaFMbot رو بده بهش و بگو منو عضو کنه^^\nاگه خودت مالکی کافیه بزنی رو دکمه زیر 👇";
         await sendMessage(env, chat_id, welcome, { reply_markup: { inline_keyboard: [[{ text: "➕ افزودن به گروه", url: "https://t.me/LunaFMbot?startgroup=true", style: "success" }]] } });
       } else {
         await sendMessage(env, chat_id, "من لونام :) یه فمبوی بازیگوش👈👉 !\nاگه میخوای باهام ارتباط بگیری باید بلد باشی چطوری باهام رفتار کنی^^ و اگر نه باهات دوست نمیشم😶\nکافیه از /help استفاده کنی !");
         const user = await getUser(env, user_id);
-        if (!user) {
-          await sendMessage(env, chat_id, "س-سلام :) فکر کنم تو قراره صاحاب من باشی^^ اسم منو چی میزاری؟😶");
-          await setUserState(env, user_id, 'waiting_for_name');
-        } else {
-          await sendMessage(env, chat_id, `خوش برگشتی ${user.name}! 🐱`, { reply_markup: getMainKeyboard(user_id) });
-        }
+        if (!user) { await sendMessage(env, chat_id, "س-سلام :) فکر کنم تو قراره صاحاب من باشی^^ اسم منو چی میزاری؟😶"); await setUserState(env, user_id, 'waiting_for_name'); }
+        else { await sendMessage(env, chat_id, `خوش برگشتی ${user.name}! 🐱`, { reply_markup: getMainKeyboard(user_id) }); }
       }
       return;
     }
 
-    if (text === '/admin' && ADMINS.includes(user_id)) {
-      return sendMessage(env, chat_id, "👑 <b>پنل مدیریت مخفی</b>\nاز دکمه‌های زیر استفاده کنید:", { reply_markup: getAdminKeyboard() });
-    }
-
-    if (text === '/help' || lower === 'راهنما' || lower === 'help') {
-      return sendMessage(env, chat_id, "🌙 <b>راهنمای کامل لونا</b>\n\nاز منوی زیر استفاده کن:", { reply_markup: getMainKeyboard(user_id) });
-    }
+    if (text === '/admin' && ADMINS.includes(user_id)) return sendMessage(env, chat_id, "👑 <b>پنل مدیریت مخفی</b>\nاز دکمه‌های زیر استفاده کنید:", { reply_markup: getAdminKeyboard() });
+    if (text === '/help' || lower === 'راهنما' || lower === 'help') return sendMessage(env, chat_id, "🌙 <b>راهنمای کامل لونا</b>\n\nاز منوی زیر استفاده کن:", { reply_markup: getMainKeyboard(user_id) });
 
     if (text === 'پنل' || text === 'مای لونا') {
       const user = await getUser(env, user_id);
@@ -562,23 +179,11 @@ async function handleMessage(env, msg) {
       const u = await getUser(env, user_id);
       const xpBar = getXpBar(u.luna_xp || 0);
       const totalCats = (u.male_cats || 0) + (u.female_cats || 0) + (u.kittens || 0);
-      const panelText =
-        `👤 <b>پنل شما</b>\n` +
-        `📛 اسم لونا: <b>${u.name}</b>\n` +
-        `👈👉 <b>سطح : ${u.luna_level}</b>  XP: ${xpBar}\n` +
-        `🎂 سن لونا: ${u.luna_age} سال\n` +
-        `💰 پوینت: <b>${u.luna_points}</b>\n` +
-        `🪙 ارز: <b>${u.luna_coin}</b>\n` +
-        `🍼 گشنگی: <b>${u.luna_hunger}٪</b>\n` +
-        `🏙️ جمعیت: ${u.city_population} | خونه: ${u.city_houses}\n` +
-        `🍪 پچ‌پچ: ${u.patch_patch} | کارخانه: لول ${u.factory_level}\n` +
-        `🐱 تعداد کل گربه‌ها: ${totalCats} عدد`;
+      const panelText = `👤 <b>پنل شما</b>\n📛 اسم لونا: <b>${u.name}</b>\n👈👉 <b>سطح : ${u.luna_level}</b>  XP: ${xpBar}\n🎂 سن لونا: ${u.luna_age} سال\n💰 پوینت: <b>${u.luna_points}</b>\n🪙 ارز: <b>${u.luna_coin}</b>\n🍼 گشنگی: <b>${u.luna_hunger}٪</b>\n🏙️ جمعیت: ${u.city_population} | خونه: ${u.city_houses}\n🍪 پچ‌پچ: ${u.patch_patch} | کارخانه: لول ${u.factory_level}\n🐱 تعداد کل گربه‌ها: ${totalCats} عدد`;
       return sendMessage(env, chat_id, panelText, { reply_markup: getMainKeyboard(user_id) });
     }
 
-    if (lower === 'لونا' || lower === 'لونا پوینت' || text === '/luna') {
-      return lunaResponse(env, msg);
-    }
+    if (lower === 'لونا' || lower === 'لونا پوینت' || text === '/luna') return lunaResponse(env, msg);
 
     if (lower === 'ناز') {
       const user = await getUser(env, user_id);
@@ -680,11 +285,8 @@ async function handleMessage(env, msg) {
       if (!sender || !target) return sendMessage(env, chat_id, "❌ هر دو کاربر باید توی ربات ثبت‌نام کرده باشن.");
       if ((sender.luna_points || 0) < price) return sendMessage(env, chat_id, `❌ پوینت کافی نداری! (نیاز: ${price})`);
       await updateUser(env, user_id, { luna_points: (sender.luna_points || 0) - price });
-      if (gift_name === "پچ‌پچ") {
-        await updateUser(env, target_id, { patch_patch: (target.patch_patch || 0) + 1 });
-      } else {
-        await env.DB.prepare('INSERT INTO collection (user_id, name, sender_name, sender_id, created_at) VALUES (?, ?, ?, ?, ?)').bind(target_id, gift_emojis[gift_name], sender.name, user_id, nowSec()).run();
-      }
+      if (gift_name === "پچ‌پچ") { await updateUser(env, target_id, { patch_patch: (target.patch_patch || 0) + 1 }); }
+      else { await env.DB.prepare('INSERT INTO collection (user_id, name, sender_name, sender_id, created_at) VALUES (?, ?, ?, ?, ?)').bind(target_id, gift_emojis[gift_name], sender.name, user_id, nowSec()).run(); }
       return sendMessage(env, chat_id, `🎁 <b>هدیه ارسال شد!</b>\n${getMentionHtml(sender.name, user_id)} یک ${gift_emojis[gift_name]} برای ${getMentionHtml(target.name, target_id)} فرستاد! .✦ ݁˖`);
     }
 
@@ -724,11 +326,8 @@ async function handleMessage(env, msg) {
       let success = 0, failed = 0;
       for (const u of all_users.results) {
         try {
-          if (msg.reply_to_message) {
-            await tg(env, 'forwardMessage', { chat_id: u.user_id, from_chat_id: chat_id, message_id: msg.reply_to_message.message_id });
-          } else if (content) {
-            await sendMessage(env, u.user_id, content);
-          }
+          if (msg.reply_to_message) await tg(env, 'forwardMessage', { chat_id: u.user_id, from_chat_id: chat_id, message_id: msg.reply_to_message.message_id });
+          else if (content) await sendMessage(env, u.user_id, content);
           success++;
           await new Promise(r => setTimeout(r, 50));
         } catch { failed++; }
@@ -767,10 +366,7 @@ async function handleMessage(env, msg) {
 
     if (lower === 'خرید کارخانه') {
       const user = await getUser(env, user_id);
-      if ((user.luna_points || 0) >= 1500) {
-        await updateUser(env, user_id, { luna_points: (user.luna_points || 0) - 1500, factory_level: 1 });
-        return sendMessage(env, chat_id, "✅ کارخانه خریداری شد!", { reply_markup: getMainKeyboard(user_id) });
-      }
+      if ((user.luna_points || 0) >= 1500) { await updateUser(env, user_id, { luna_points: (user.luna_points || 0) - 1500, factory_level: 1 }); return sendMessage(env, chat_id, "✅ کارخانه خریداری شد!", { reply_markup: getMainKeyboard(user_id) }); }
       return sendMessage(env, chat_id, "❌ پوینت کمه!", { reply_markup: getMainKeyboard(user_id) });
     }
 
@@ -779,20 +375,13 @@ async function handleMessage(env, msg) {
       if (!m) return sendMessage(env, chat_id, "❌ مثال: `فروش بیسکوئیت 10`");
       const amount = parseInt(m[0]);
       const user = await getUser(env, user_id);
-      if ((user.patch_patch || 0) >= amount) {
-        const earned = amount * 5;
-        await updateUser(env, user_id, { luna_points: (user.luna_points || 0) + earned, patch_patch: (user.patch_patch || 0) - amount });
-        return sendMessage(env, chat_id, `✅ ${amount} پچ‌پچ فروختی و ${earned} پوینت گرفتی!`);
-      }
+      if ((user.patch_patch || 0) >= amount) { const earned = amount * 5; await updateUser(env, user_id, { luna_points: (user.luna_points || 0) + earned, patch_patch: (user.patch_patch || 0) - amount }); return sendMessage(env, chat_id, `✅ ${amount} پچ‌پچ فروختی و ${earned} پوینت گرفتی!`); }
       return sendMessage(env, chat_id, "❌ پچ‌پچ کمه!");
     }
 
     if (lower === 'خرید پچ پچ') {
       const user = await getUser(env, user_id);
-      if ((user.luna_points || 0) >= 10) {
-        await updateUser(env, user_id, { luna_points: (user.luna_points || 0) - 10, patch_patch: (user.patch_patch || 0) + 1 });
-        return sendMessage(env, chat_id, "✅ پچ‌پچ خریداری شد!", { reply_markup: getMainKeyboard(user_id) });
-      }
+      if ((user.luna_points || 0) >= 10) { await updateUser(env, user_id, { luna_points: (user.luna_points || 0) - 10, patch_patch: (user.patch_patch || 0) + 1 }); return sendMessage(env, chat_id, "✅ پچ‌پچ خریداری شد!", { reply_markup: getMainKeyboard(user_id) }); }
       return sendMessage(env, chat_id, "❌ پوینت کمه!", { reply_markup: getMainKeyboard(user_id) });
     }
 
@@ -807,6 +396,8 @@ async function handleMessage(env, msg) {
   }
 }
 
+---
+  
 async function lunaResponse(env, msg) {
   const user_id = msg.from.id;
   const chat_id = msg.chat.id;
@@ -844,7 +435,17 @@ async function lunaResponse(env, msg) {
 }
 
 async function handleCallback(env, cb) {
-  // ... (کد کامل handleCallback که قبلاً داشتی، بدون تغییر)
+  const data = cb.data || '';
+  const user_id = cb.from.id;
+  const chat_id = cb.message.chat.id;
+  const message_id = cb.message.message_id;
+
+  if (data === 'check_join') {
+    if (await isMember(env, user_id)) return editMessageText(env, chat_id, message_id, "✅ عضو شدی! حالا /start رو بزن.");
+    return answerCallback(env, cb.id, "❌ هنوز عضو نشدی!", true);
+  }
+
+  if (data.startsWith('menu_main_')) {
     const owner = parseInt(data.split('_').pop());
     if (user_id !== owner) return answerCallback(env, cb.id);
     await clearUserState(env, user_id);
@@ -901,9 +502,7 @@ async function handleCallback(env, cb) {
     if ((user.strawberry || 0) > 0) kb.push([{ text: "دادن توت‌فرنگی 🍓", callback_data: `feed_strawberry_${owner}`, style: "success" }]);
     if ((user.cake || 0) > 0) kb.push([{ text: "دادن کیک 🍰", callback_data: `feed_cake_${owner}`, style: "success" }]);
     if ((user.patch_patch || 0) > 0) kb.push([{ text: "دادن پچ‌پچ 🍪", callback_data: `feed_patch_${owner}`, style: "success" }]);
-    if (kb.length === 0) {
-      return editMessageText(env, chat_id, message_id, "🍽️ <b>غذا دادن به لونا</b>\n\nشما هیچ غذایی توی یخچال ندارید!\nاز سوپرمارکت خرید کنید.", { reply_markup: getBackKeyboard("menu_my_luna", owner) });
-    }
+    if (kb.length === 0) return editMessageText(env, chat_id, message_id, "🍽️ <b>غذا دادن به لونا</b>\n\nشما هیچ غذایی توی یخچال ندارید!\nاز سوپرمارکت خرید کنید.", { reply_markup: getBackKeyboard("menu_my_luna", owner) });
     kb.push([{ text: "🔙 بازگشت", callback_data: `menu_my_luna_${owner}`, style: "success" }]);
     return editMessageText(env, chat_id, message_id, "🍽️ <b>غذا دادن به لونا</b>\n\nچه غذایی بهش میدی؟", { reply_markup: { inline_keyboard: kb } });
   }
@@ -931,9 +530,7 @@ async function handleCallback(env, cb) {
     const owner = parseInt(data.split('_').pop());
     if (user_id !== owner) return answerCallback(env, cb.id);
     const friends = await env.DB.prepare('SELECT friend_id, friend_name FROM friends WHERE user_id = ? LIMIT 10').bind(owner).all();
-    if (!friends.results || friends.results.length === 0) {
-      return editMessageText(env, chat_id, message_id, "شما هیچ دوستی ندارید!", { reply_markup: getBackKeyboard("menu_my_luna", owner) });
-    }
+    if (!friends.results || friends.results.length === 0) return editMessageText(env, chat_id, message_id, "شما هیچ دوستی ندارید!", { reply_markup: getBackKeyboard("menu_my_luna", owner) });
     const kb = friends.results.map(f => [{ text: f.friend_name, callback_data: `gift_food_to_${f.friend_id}_${owner}`, style: "success" }]);
     kb.push([{ text: "🔙 بازگشت", callback_data: `menu_my_luna_${owner}`, style: "success" }]);
     return editMessageText(env, chat_id, message_id, "🎁 به کدوم دوستت غذا هدیه بدی؟ (۱ شیر)", { reply_markup: { inline_keyboard: kb } });
@@ -1036,13 +633,7 @@ async function handleCallback(env, cb) {
     const owner = parseInt(data.split('_').pop());
     if (user_id !== owner) return answerCallback(env, cb.id);
     const user = await getUser(env, owner);
-    const text =
-      `🐱 <b>مزرعه گربه‌ها</b>\n\n` +
-      `👦 گربه‌های پسر: <b>${user.male_cats || 0}</b>\n` +
-      `👧 گربه‌های دختر: <b>${user.female_cats || 0}</b>\n` +
-      `🍼 بچه گربه‌ها: <b>${user.kittens || 0}</b>\n` +
-      `🥛 شیر موجود در یخچال: <b>${user.milk || 0}</b>\n\n` +
-      `💡 <b>نکته:</b> گربه‌ها برای بچه‌دار شدن باید شیر کافی داشته باشن!\n🎮 می‌تونی گربه‌هات رو نوازش کنی و جایزه بگیری.`;
+    const text = `🐱 <b>مزرعه گربه‌ها</b>\n\n👦 گربه‌های پسر: <b>${user.male_cats || 0}</b>\n👧 گربه‌های دختر: <b>${user.female_cats || 0}</b>\n🍼 بچه گربه‌ها: <b>${user.kittens || 0}</b>\n🥛 شیر موجود در یخچال: <b>${user.milk || 0}</b>\n\n💡 <b>نکته:</b> گربه‌ها برای بچه‌دار شدن باید شیر کافی داشته باشن!\n🎮 می‌تونی گربه‌هات رو نوازش کنی و جایزه بگیری.`;
     const kb = { inline_keyboard: [
       [{ text: "👦 خرید پسر (۱۵)", callback_data: `farm_buy_male_${owner}`, style: "success" }, { text: "👧 خرید دختر (۱۵)", callback_data: `farm_buy_female_${owner}`, style: "success" }],
       [{ text: "🥛 خرید شیر (۱)", callback_data: `shop_milk_${owner}`, style: "primary" }, { text: "🎮 نوازش گربه‌ها", callback_data: `farm_pet_${owner}`, style: "primary" }],
@@ -1122,6 +713,8 @@ async function handleCallback(env, cb) {
     return answerCallback(env, cb.id, "❌ پوینت کمه!", true);
   }
 
+---
+  
   // ===== کارخانه =====
   if (data.startsWith('menu_factory_')) {
     const owner = parseInt(data.split('_').pop());
@@ -1252,10 +845,7 @@ async function handleCallback(env, cb) {
     const user = await getUser(env, owner);
     if (nowSec() - (user.last_mouse_time || 0) < 300) return answerCallback(env, cb.id, "۵ دقیقه صبر کن!", true);
     const holes = [];
-    while (holes.length < 2) {
-      const h = Math.floor(Math.random() * 6) + 1;
-      if (!holes.includes(h)) holes.push(h);
-    }
+    while (holes.length < 2) { const h = Math.floor(Math.random() * 6) + 1; if (!holes.includes(h)) holes.push(h); }
     await updateUser(env, owner, { mouse_correct: JSON.stringify(holes), last_mouse_time: nowSec() });
     const kb = { inline_keyboard: [
       [{ text: "🐁", callback_data: `mouse_1_${owner}`, style: "primary" }, { text: "🐁", callback_data: `mouse_2_${owner}`, style: "primary" }, { text: "🐁", callback_data: `mouse_3_${owner}`, style: "primary" }],
@@ -1343,7 +933,7 @@ async function handleCallback(env, cb) {
     const user = await getUser(env, owner);
     if (!user) return answerCallback(env, cb.id, "اول /start بزن.", true);
     const price = LUNA_COIN_PRICE;
-    const text = `💶 <b>لونا ارز (بیزینس)</b>\n\n📈 قیمت لحظه‌ای هر لونا کوین: <b>${price.toFixed(2)}</b> لونا پوینت\n🪙 موجودی لونا کوین شما: <b>${user.luna_coin || 0}</b>\n💰 موجودی لونا پوینت شما: <b>${user.luna_points || 0}</b>\n\n💡 <b>راهنما:</b>\n🔹 با خرید لونا کوین، می‌تونی بعداً با قیمت بالاتر بفروشی و سود کنی.\n🔹 قیمت هر چند لحظه تغییر می‌کنه!\n🔹 هر ۱ لونا کوین = ${price.toFixed(2)} لونا پوینت`;
+    const text = `💶 <b>لونا ارز (بیزینس)</b>\n\n📈 قیمت لحظه‌ای هر لونا کوین: <b>${price.toFixed(2)}</b> لونا پوینت\n🪙 موجودی لونا کوین شما: <b>${user.luna_coin || 0}</b>\n💰 موجودی لونا پوینت شما: <b>${user.luna_points || 0}</b>\n\n💡 <b>راهنما:</b>\n🔹 قیمت هر چند لحظه تغییر می‌کنه!`;
     const kb = { inline_keyboard: [
       [{ text: "🛒 خرید ۱ لونا کوین", callback_data: `exchange_buy_1_${owner}`, style: "success" }, { text: "🛒 خرید ۱۰ لونا کوین", callback_data: `exchange_buy_10_${owner}`, style: "success" }],
       [{ text: "💸 فروش ۱ لونا کوین", callback_data: `exchange_sell_1_${owner}`, style: "danger" }, { text: "💸 فروش همه لونا کوین", callback_data: `exchange_sell_all_${owner}`, style: "danger" }],
@@ -1351,7 +941,7 @@ async function handleCallback(env, cb) {
       [{ text: "🔙 بازگشت", callback_data: `menu_main_${owner}`, style: "success" }]
     ] };
     try { return editMessageText(env, chat_id, message_id, text, { reply_markup: kb }); }
-    catch (e) { return answerCallback(env, cb.id, "قیمت هنوز تغییر نکرده! چند لحظه دیگه امتحان کن."); }
+    catch (e) { return answerCallback(env, cb.id, "قیمت هنوز تغییر نکرده!"); }
   }
 
   if (data.startsWith('exchange_refresh_')) {
@@ -1368,7 +958,6 @@ async function handleCallback(env, cb) {
     const owner = parseInt(parts[3]);
     if (user_id !== owner) return answerCallback(env, cb.id);
     const user = await getUser(env, owner);
-    if (!user) return answerCallback(env, cb.id, "اول /start بزن.", true);
     const total_cost = Math.floor(LUNA_COIN_PRICE * amount);
     if ((user.luna_points || 0) < total_cost) return answerCallback(env, cb.id, `❌ پوینت کافی نداری! نیاز: ${total_cost} لونا پوینت`, true);
     await updateUser(env, owner, { luna_points: (user.luna_points || 0) - total_cost, luna_coin: (user.luna_coin || 0) + amount });
@@ -1381,7 +970,6 @@ async function handleCallback(env, cb) {
     const owner = parseInt(parts[parts.length - 1]);
     if (user_id !== owner) return answerCallback(env, cb.id);
     const user = await getUser(env, owner);
-    if (!user) return answerCallback(env, cb.id, "اول /start بزن.", true);
     const user_coins = user.luna_coin || 0;
     let sell_amount;
     if (data.startsWith('exchange_sell_all')) {
@@ -1427,9 +1015,9 @@ async function handleCallback(env, cb) {
     if (!chat_id.toString().startsWith('-')) return answerCallback(env, cb.id, "❌ این لیدربرد فقط توی گروه‌ها قابل مشاهده است!", true);
     const top_users = await env.DB.prepare('SELECT name, luna_points, luna_level, luna_age FROM users WHERE last_chat_id = ? ORDER BY luna_points DESC LIMIT 10').bind(chat_id).all();
     let text = "🐮 <b>لیدربرد این گروه</b>\n\n";
-    if (!top_users.results || top_users.results.length === 0) text += "❌ <b>هنوز هیچ کاربری توی این گروه ثبت‌نام نکرده!</b>\n\n💡 <b>راهنما:</b> کاربرایی که توی این گروه بازی می‌کنن یا پیام می‌دن، توی این لیست قرار می‌گیرن.\nاگه جدیداً عضو شدی، یه بار /start بزن یا یه پیام توی گروه بفرست تا توی لیست بیای.";
+    if (!top_users.results || top_users.results.length === 0) text += "❌ <b>هنوز هیچ کاربری توی این گروه ثبت‌نام نکرده!</b>\n\n💡 یه بار /start بزن یا یه پیام توی گروه بفرست تا توی لیست بیای.";
     else {
-      text += "👑 <b>۱۰ برتر این گروه (بر اساس لونا پوینت):</b>\n\n";
+      text += "👑 <b>۱۰ برتر این گروه:</b>\n\n";
       top_users.results.forEach((u, i) => {
         const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `${i+1}.`;
         text += `${medal} ${u.name || 'بی‌نام'} - <b>${(u.luna_points || 0).toLocaleString()}</b> پوینت | سطح ${u.luna_level} | سن ${u.luna_age}\n`;
@@ -1451,10 +1039,7 @@ async function handleCallback(env, cb) {
     const kb = [];
     if (balance > 0) kb.push([{ text: "💸 برداشت", callback_data: `bank_withdraw_${owner}`, style: "danger" }]);
     kb.push([{ text: "💰 واریز", callback_data: `bank_deposit_${owner}`, style: "success" }]);
-    if (level < 5) {
-      const next_cost = BANK_LEVELS[level + 1].upgrade_cost;
-      kb.push([{ text: `⬆️ ارتقا به سطح ${level+1} (${next_cost} پوینت)`, callback_data: `bank_upgrade_${owner}`, style: "primary" }]);
-    }
+    if (level < 5) { const next_cost = BANK_LEVELS[level + 1].upgrade_cost; kb.push([{ text: `⬆️ ارتقا به سطح ${level+1} (${next_cost} پوینت)`, callback_data: `bank_upgrade_${owner}`, style: "primary" }]); }
     kb.push([{ text: "🔙 بازگشت", callback_data: `menu_main_${owner}`, style: "success" }]);
     return editMessageText(env, chat_id, message_id, text, { reply_markup: { inline_keyboard: kb } });
   }
@@ -1508,16 +1093,12 @@ async function handleCallback(env, cb) {
     const fight = await env.DB.prepare('SELECT * FROM fights WHERE fight_id = ?').bind(fight_id).first();
     if (!fight) return answerCallback(env, cb.id, "❌ این فایت وجود نداره یا حذف شده.", true);
     if (fight.status !== 'waiting') return answerCallback(env, cb.id, "❌ این فایت پر شده یا منقضی شده است.", true);
-    if (nowSec() - parseInt(fight_id) > 300) {
-      await env.DB.prepare('UPDATE fights SET status = ? WHERE fight_id = ?').bind('expired', fight_id).run();
-      return answerCallback(env, cb.id, "⏰ زمان این فایت تموم شده! یه فایت جدید بساز.", true);
-    }
+    if (nowSec() - parseInt(fight_id) > 300) { await env.DB.prepare('UPDATE fights SET status = ? WHERE fight_id = ?').bind('expired', fight_id).run(); return answerCallback(env, cb.id, "⏰ زمان این فایت تموم شده!", true); }
     if (user_id === fight.starter_id) return answerCallback(env, cb.id, "❌ نمیتونی با خودت بجنگی!", true);
     const user = await getUser(env, user_id);
     if (!user) return answerCallback(env, cb.id, "❌ اول /start بزن.", true);
     if ((user.luna_points || 0) < fight.amount) return answerCallback(env, cb.id, `❌ پوینت کافی نداری! نیاز: ${fight.amount}`, true);
-    const updated = await env.DB.prepare('UPDATE fights SET status = ?, opponent_id = ?, opponent_name = ? WHERE fight_id = ? AND status = ?')
-      .bind('processing', user_id, user.name, fight_id, 'waiting').run();
+    const updated = await env.DB.prepare('UPDATE fights SET status = ?, opponent_id = ?, opponent_name = ? WHERE fight_id = ? AND status = ?').bind('processing', user_id, user.name, fight_id, 'waiting').run();
     if (updated.meta.changes === 0) return answerCallback(env, cb.id, "❌ این فایت پر شده یا یکی دیگه زودتر زده!", true);
     const winner_id = Math.random() < 0.5 ? fight.starter_id : user_id;
     const loser_id = winner_id === user_id ? fight.starter_id : user_id;
@@ -1552,6 +1133,8 @@ async function handleCallback(env, cb) {
   return answerCallback(env, cb.id, "این بخش هنوز پیاده‌سازی نشده!", true);
 }
 
+---
+  
 async function runBackgroundTasks(env) {
   const now = nowSec();
   try {
@@ -1563,6 +1146,7 @@ async function runBackgroundTasks(env) {
         try { await sendMessage(env, u.user_id, `🐱 <b>خبر خوش!</b>\nگربه‌هات ${kittens} تا بچه گربه به دنیا آوردن! (۱ شیر مصرف شد)`); } catch {}
       }
     }
+
     const usersWithKittens = await env.DB.prepare('SELECT * FROM users WHERE kittens > 0 AND sick_kitten = 0').all();
     for (const u of usersWithKittens.results) {
       if (Math.random() < 0.05) {
@@ -1571,6 +1155,7 @@ async function runBackgroundTasks(env) {
         try { await sendMessage(env, u.user_id, "🦠 <b>بچه گربه‌ت مریض شده!</b>\nهزینه دوای اون ۱۰ لونا پوینت هست.", { reply_markup: kb }); } catch {}
       }
     }
+
     const usersWithCity = await env.DB.prepare('SELECT * FROM users WHERE city_population > 0').all();
     for (const u of usersWithCity.results) {
       if (now - (u.last_city_rent || 0) >= 86400) {
@@ -1592,6 +1177,7 @@ async function runBackgroundTasks(env) {
         }
       }
     }
+
     const usersWithFactory = await env.DB.prepare('SELECT * FROM users WHERE factory_level >= 1').all();
     for (const u of usersWithFactory.results) {
       const fl = u.factory_level || 1;
