@@ -128,7 +128,37 @@ async function handleMessage(env, msg) {
   const text = (msg.text || '').trim();
   const lower = text.toLowerCase();
   const isPrivate = msg.chat.type === 'private';
+const state = await getUserState(env, user_id);
+if (state === 'waiting_for_name' && text && !text.startsWith('/')) {
+  if (BAD_WORDS.some(b => lower.includes(b))) {
+    return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
+  }
+  const existing = await getUser(env, user_id);
+  if (existing) {
+    await clearUserState(env, user_id);
+    return sendMessage(env, chat_id, "ثبت‌نام کردی!");
+  }
+  await createUser(env, user_id, text);
+  await clearUserState(env, user_id);
+  return sendMessage(env, chat_id, `وقتی گفت بگو یعنی الان اسمم <b>${text}</b> شده؟؟؟ چه باحاله🤗`, { reply_markup: getMainKeyboard(user_id) });
+}
 
+if (state === 'waiting_for_new_name' && text && !text.startsWith('/')) {
+  const new_name = text.trim();
+  if (new_name.split(/\s+/).length > 10) return sendMessage(env, chat_id, "❌ اسم نباید بیشتر از ۱۰ کلمه باشه!");
+  if (BAD_WORDS.some(b => new_name.toLowerCase().includes(b))) {
+    return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
+  }
+  const user = await getUser(env, user_id);
+  if ((user.luna_points || 0) < 50) {
+    await clearUserState(env, user_id);
+    return sendMessage(env, chat_id, "❌ پوینت کافی نداری! (نیاز: ۵۰)", { reply_markup: getBackKeyboard("menu_my_luna", user_id) });
+  }
+  await updateUser(env, user_id, { name: new_name, luna_points: (user.luna_points || 0) - 50 });
+  await env.DB.prepare('UPDATE friends SET friend_name = ? WHERE friend_id = ?').bind(new_name, user_id).run();
+  await clearUserState(env, user_id);
+  return sendMessage(env, chat_id, `✅ اسم لونا با موفقیت به <b>${new_name}</b> تغییر کرد! (۵۰ پوینت کسر شد)`, { reply_markup: getMainKeyboard(user_id) });
+}
   if (msg.chat.type === 'group' || msg.chat.type === 'supergroup') {
     const u = await getUser(env, user_id);
     if (u) await updateUser(env, user_id, { last_chat_id: chat_id });
@@ -439,42 +469,9 @@ async function handleMessage(env, msg) {
   if (text === '/run.py') {
   const now = new Date();
   return sendMessage(env, chat_id, `Active ${now.toTimeString().slice(0,5)} ، ${now.toISOString().slice(0,10)} ✅️\npanel ? send /admin`);
-  
-  const state = await getUserState(env, user_id);
-  if (state === 'waiting_for_name' && text && !text.startsWith('/')) {
-    if (BAD_WORDS.some(b => lower.includes(b))) {
-      return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
-    }
-    const existing = await getUser(env, user_id);
-    if (existing) {
-      await clearUserState(env, user_id);
-      return sendMessage(env, chat_id, "ثبت‌نام کردی!");
-    }
-    await createUser(env, user_id, text);
-    await clearUserState(env, user_id);
-    return sendMessage(env, chat_id, `وقتی گفت بگو یعنی الان اسمم <b>${text}</b> شده؟؟؟ چه باحاله🤗`, {
-      reply_markup: getMainKeyboard(user_id)
-    });
-  }
-
-  if (state === 'waiting_for_new_name' && text && !text.startsWith('/')) {
-    const new_name = text.trim();
-    if (new_name.split(/\s+/).length > 10) return sendMessage(env, chat_id, "❌ اسم نباید بیشتر از ۱۰ کلمه باشه!");
-    if (BAD_WORDS.some(b => new_name.toLowerCase().includes(b))) {
-      return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
-    }
-    const user = await getUser(env, user_id);
-    if ((user.luna_points || 0) < 50) {
-      await clearUserState(env, user_id);
-      return sendMessage(env, chat_id, "❌ پوینت کافی نداری! (نیاز: ۵۰)", { reply_markup: getBackKeyboard("menu_my_luna", user_id) });
-    }
-    await updateUser(env, user_id, { name: new_name, luna_points: (user.luna_points || 0) - 50 });
-    await env.DB.prepare('UPDATE friends SET friend_name = ? WHERE friend_id = ?').bind(new_name, user_id).run();
-    await clearUserState(env, user_id);
-    return sendMessage(env, chat_id, `✅ اسم لونا با موفقیت به <b>${new_name}</b> تغییر کرد! (۵۰ پوینت کسر شد)`, { reply_markup: getMainKeyboard(user_id) });
   }
 }
-  async function lunaResponse(env, msg) {
+    async function lunaResponse(env, msg) {
   const user_id = msg.from.id;
   const chat_id = msg.chat.id;
   const user = await getUser(env, user_id);
