@@ -9,48 +9,31 @@ export async function tg(env, method, payload) {
 
 export async function sendMessage(env, chat_id, text, extra = {}) {
   return tg(env, 'sendMessage', {
-    chat_id,
-    text,
-    parse_mode: 'HTML',
-    ...extra
+    chat_id, text, parse_mode: 'HTML', ...extra
   });
 }
 
 export async function editMessageText(env, chat_id, message_id, text, extra = {}) {
   return tg(env, 'editMessageText', {
-    chat_id,
-    message_id,
-    text,
-    parse_mode: 'HTML',
-    ...extra
+    chat_id, message_id, text, parse_mode: 'HTML', ...extra
   });
 }
 
 export async function editMessageCaption(env, chat_id, message_id, caption, extra = {}) {
   return tg(env, 'editMessageCaption', {
-    chat_id,
-    message_id,
-    caption,
-    parse_mode: 'HTML',
-    ...extra
+    chat_id, message_id, caption, parse_mode: 'HTML', ...extra
   });
 }
 
 export async function answerCallback(env, callback_query_id, text = '', show_alert = false) {
   return tg(env, 'answerCallbackQuery', {
-    callback_query_id,
-    text,
-    show_alert
+    callback_query_id, text, show_alert
   });
 }
 
 export async function sendPhoto(env, chat_id, photo, caption, extra = {}) {
   return tg(env, 'sendPhoto', {
-    chat_id,
-    photo,
-    caption,
-    parse_mode: 'HTML',
-    ...extra
+    chat_id, photo, caption, parse_mode: 'HTML', ...extra
   });
 }
 
