@@ -26,6 +26,16 @@ export async function editMessageText(env, chat_id, message_id, text, extra = {}
   });
 }
 
+export async function editMessageCaption(env, chat_id, message_id, caption, extra = {}) {
+  return tg(env, 'editMessageCaption', {
+    chat_id,
+    message_id,
+    caption,
+    parse_mode: 'HTML',
+    ...extra
+  });
+}
+
 export async function answerCallback(env, callback_query_id, text = '', show_alert = false) {
   return tg(env, 'answerCallbackQuery', {
     callback_query_id,
