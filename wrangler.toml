@@ -11,3 +11,6 @@ database_id = "b7fef067-eace-4993-a9b9-1ca8cbefb0ec"
 BOT_USERNAME = "LunaFMbot"
 SPONSOR_CHANNEL = "@Magic_playlist"
 ADMINS = "8222258608,8871307379,8819768041"
+
+[triggers]
+crons = ["0 * * * *"]
