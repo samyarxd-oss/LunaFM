@@ -116,12 +116,17 @@ export default {
     await runBackgroundTasks(env);
   }
 };
-
 async function handleUpdate(env, update) {
-  if (update.message) return handleMessage(env, update.message);
-  if (update.callback_query) return handleCallback(env, update.callback_query);
+  try {
+    if (update.message) return handleMessage(env, update.message);
+    if (update.callback_query) return handleCallback(env, update.callback_query);
+  } catch (e) {
+    console.error('handleUpdate error:', e);
+    if (update.callback_query) {
+      try { await answerCallback(env, update.callback_query.id, `❌ خطا: ${e.message}`, true); } catch {}
+    }
+  }
 }
-
 async function handleMessage(env, msg) {
   const user_id = msg.from.id;
   const chat_id = msg.chat.id;
