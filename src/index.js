@@ -396,7 +396,7 @@ async function handleMessage(env, msg) {
   }
 }
 
----
+
   
 async function lunaResponse(env, msg) {
   const user_id = msg.from.id;
@@ -713,7 +713,7 @@ async function handleCallback(env, cb) {
     return answerCallback(env, cb.id, "❌ پوینت کمه!", true);
   }
 
----
+
   
   // ===== کارخانه =====
   if (data.startsWith('menu_factory_')) {
@@ -1133,7 +1133,7 @@ async function handleCallback(env, cb) {
   return answerCallback(env, cb.id, "این بخش هنوز پیاده‌سازی نشده!", true);
 }
 
----
+
   
 async function runBackgroundTasks(env) {
   const now = nowSec();
