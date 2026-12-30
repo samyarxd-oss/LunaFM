@@ -437,13 +437,11 @@ async function handleMessage(env, msg) {
   }
 
   if (text === '/run.py') {
-    const now = new Date();
-    return sendMessage(env, chat_id, `Active ${now.toTimeString().slice(0,5)} ، ${now.toISOString().slice(0,10)} ✅️\npanel ? send /admin`);
-  }
-
+  const now = new Date();
+  return sendMessage(env, chat_id, `Active ${now.toTimeString().slice(0,5)} ، ${now.toISOString().slice(0,10)} ✅️\npanel ? send /admin`);
+  
   const state = await getUserState(env, user_id);
   if (state === 'waiting_for_name' && text && !text.startsWith('/')) {
-    if (!isPrivate) return;
     if (BAD_WORDS.some(b => lower.includes(b))) {
       return sendMessage(env, chat_id, "ببخشید ولی من نمیزارم روم اسم بد بزاری:))💔");
     }
@@ -476,8 +474,21 @@ async function handleMessage(env, msg) {
     return sendMessage(env, chat_id, `✅ اسم لونا با موفقیت به <b>${new_name}</b> تغییر کرد! (۵۰ پوینت کسر شد)`, { reply_markup: getMainKeyboard(user_id) });
   }
 }
-
 async function lunaResponse(env, msg) {
+  const user_id = msg.from.id;
+  const chat_id = msg.chat.id;
+  const user = await getUser(env, user_id);
+  if (user && user.is_blocked) return sendMessage(env, chat_id, "⛔ بسته شده.");
+  if (!(await isMember(env, user_id))) return sendMessage(env, chat_id, "عضو کانال شوید.", { reply_markup: getJoinKeyboard() });
+  if (!user) return sendMessage(env, chat_id, "برو /start رو بزن.");
+  await processUserStats(env, user_id);
+  if (nowSec() - (user.last_luna_call || 0) < 120) {
+    return sendMessage(env, chat_id, "هنوز خستم👈👉 2 دقیقه صبر کن");
+  }
+  const earned = Math.floor(Math.random() * 5) + 1;
+  await updateUser(env, user_id, { last_luna_call: nowSec(), luna_points: (user.luna_points || 0) + earned });
+  await addXpAndCheckLevel(env, user_id, 2);
+  const hunger_warning = (user.luna_hunger || 100) < 50 ? "\n\nکم کم داره گشنم میشه😖🍔 بریم برام غذا بکیر با از دکمه پایین واسم کوکی بگیر بخورم 👈👉:)" : "";
   const user_id = msg.from.id;
   const chat_id = msg.chat.id;
   const user = await getUser(env, user_id);
